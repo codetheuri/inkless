@@ -110,6 +110,9 @@ def add_arguments(info: PrinterInfo, paper_id: str, name: str, ppd: str) -> list
         "-o", "printer-is-shared=false",
         # If a print breaks off halfway, don't reprint it over and over.
         "-o", "printer-error-policy=abort-job",
+        # Plain text files: about 30 characters per 58 mm line instead of 18.
+        "-o", "cpi-default=16",
+        "-o", "lpi-default=8",
     ]
 
 
