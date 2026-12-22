@@ -32,7 +32,7 @@ You need a Linux desktop with **GTK 4.12+ and libadwaita 1.5+**: Ubuntu 24.04, D
 Fedora 40, Arch, or anything newer.
 
 ```sh
-git clone https://github.com/YOUR-ACCOUNT/inkless.git
+git clone https://github.com/codetheuri/inkless.git
 cd inkless
 ./install.sh
 ```

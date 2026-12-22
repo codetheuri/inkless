@@ -10,7 +10,7 @@
 #   ./install.sh --no-udev  skip the USB permission rule
 set -euo pipefail
 
-APP_ID="io.github.inkless.Inkless"
+APP_ID="io.github.codetheuri.Inkless"
 PREFIX="${PREFIX:-/usr/local}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$PREFIX/lib/inkless"
