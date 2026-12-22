@@ -19,6 +19,7 @@ from ..core.document import (  # noqa: E402
     Block,
     DividerBlock,
     ImageBlock,
+    ItemsBlock,
     QRBlock,
     SpacerBlock,
     TextBlock,
@@ -84,6 +85,7 @@ class BlockRow(Adw.ExpanderRow):
 
         builder = {
             TextBlock: self._build_text,
+            ItemsBlock: self._build_items,
             ImageBlock: self._build_image,
             QRBlock: self._build_qr,
             DividerBlock: self._build_divider,
@@ -261,6 +263,26 @@ class BlockRow(Adw.ExpanderRow):
         self._align()
         self._spin("Line spacing", "line_spacing", 0.8, 3.0, 0.1, digits=1)
 
+    def _build_items(self, block: ItemsBlock) -> None:
+        hint = Adw.ActionRow(title="One item per line",
+                             subtitle="Put | between the columns, like: Coffee | 2.50")
+        self.add_row(hint)
+        view = Gtk.TextView(top_margin=10, bottom_margin=10, left_margin=12, right_margin=12,
+                            accepts_tab=False, css_classes=["block-text"])
+        view.set_size_request(-1, 84)
+        view.get_buffer().set_text(block.to_text())
+
+        def on_text(buffer: Gtk.TextBuffer) -> None:
+            text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+            block.rows = ItemsBlock.rows_from_text(text)
+            self.changed()
+
+        view.get_buffer().connect("changed", on_text)
+        self.add_row(Gtk.ListBoxRow(activatable=False, selectable=False, child=view))
+        self._text_view = view
+        self._spin("Size", "size", 8, 240, 1, subtitle="In dots: 8 dots = 1 mm")
+        self._switch("Bold", "bold")
+
     def _build_image(self, block: ImageBlock) -> None:
         file_row = Adw.ActionRow(title="Picture", subtitle_lines=1)
         file_row.set_use_markup(False)
@@ -273,7 +295,7 @@ class BlockRow(Adw.ExpanderRow):
             except GLib.Error:
                 return
             if file and file.get_path():
-                block.path = file.get_path()
+                block.path, block.data = file.get_path(), ""
                 file_row.set_subtitle(os.path.basename(block.path))
                 self.changed()
 

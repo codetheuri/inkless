@@ -72,6 +72,56 @@ class TextBlock(Block):
         return "Empty text"
 
 
+MAX_COLUMNS = 4
+
+
+def clean_rows(value: Any) -> list[list[str]]:
+    """Check table rows from a file or the web API: lists of short lists."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("rows must be a list of rows")
+    rows = []
+    for row in value:
+        if not isinstance(row, (list, tuple)) or not 1 <= len(row) <= MAX_COLUMNS:
+            raise ValueError(f"each row must be a list of 1 to {MAX_COLUMNS} cells")
+        if not all(isinstance(cell, (str, int, float)) for cell in row):
+            raise ValueError("cells must be text or numbers")
+        rows.append([str(cell) for cell in row])
+    return rows
+
+
+@dataclass
+class ItemsBlock(Block):
+    """Rows such as "Coffee ... 2.50": the first column is left-aligned and
+    wraps, the others line up on the right."""
+
+    TYPE: ClassVar[str] = "items"
+    LABEL: ClassVar[str] = "Items"
+    ICON: ClassVar[str] = "inkless-items-symbolic"
+
+    rows: list[list[str]] = field(default_factory=list)
+    font: str = "Sans"
+    size: int = 24
+    bold: bool = False
+
+    def summary(self) -> str:
+        if not self.rows:
+            return "No items"
+        first = "  ".join(self.rows[0])
+        return first if len(self.rows) == 1 else f"{first}  (+{len(self.rows) - 1})"
+
+    def to_text(self) -> str:
+        return "\n".join(" | ".join(row) for row in self.rows)
+
+    @staticmethod
+    def rows_from_text(text: str) -> list[list[str]]:
+        """One row per line, with "|" between columns."""
+        return [
+            [cell.strip() for cell in line.split("|", MAX_COLUMNS - 1)]
+            for line in text.splitlines()
+            if line.strip()
+        ]
+
+
 @dataclass
 class ImageBlock(Block):
     TYPE: ClassVar[str] = "image"
@@ -79,6 +129,7 @@ class ImageBlock(Block):
     ICON: ClassVar[str] = "insert-image-symbolic"
 
     path: str = ""
+    data: str = ""  # base64 picture; used instead of path when set
     width: int = 100  # percent of the printable width
     align: str = "center"
     dither: str = "atkinson"
@@ -88,6 +139,8 @@ class ImageBlock(Block):
     invert: bool = False
 
     def summary(self) -> str:
+        if self.data:
+            return "Embedded picture"
         return os.path.basename(self.path) if self.path else "No image chosen"
 
 
@@ -178,7 +231,8 @@ class SpacerBlock(Block):
 
 
 BLOCK_TYPES: dict[str, type[Block]] = {
-    cls.TYPE: cls for cls in (TextBlock, ImageBlock, QRBlock, DividerBlock, SpacerBlock)
+    cls.TYPE: cls
+    for cls in (TextBlock, ItemsBlock, ImageBlock, QRBlock, DividerBlock, SpacerBlock)
 }
 
 
@@ -193,6 +247,8 @@ def block_from_dict(data: dict[str, Any]) -> Block:
         if f is None:
             continue  # written by a newer version; ignore
         default = f.default
+        if name == "rows":
+            value = clean_rows(value)
         # Light type checking so a hand-edited file can't crash the app.
         if isinstance(default, bool):
             value = bool(value)

@@ -9,7 +9,15 @@ from PIL import Image, ImageDraw
 
 from .. import __version__
 from .dither import MODES, dither
-from .document import DividerBlock, Document, ImageBlock, QRBlock, SpacerBlock, TextBlock
+from .document import (
+    DividerBlock,
+    Document,
+    ImageBlock,
+    ItemsBlock,
+    QRBlock,
+    SpacerBlock,
+    TextBlock,
+)
 from .paper import Paper, get_paper
 from .render import Renderer, render_text, stack
 from .transport import PrinterInfo
@@ -34,16 +42,16 @@ def welcome(paper: str = "58mm") -> Document:
 
 
 def receipt(paper: str = "58mm") -> Document:
-    items = "Coffee          2.50\nCroissant       3.20\nOrange juice    4.00"
+    items = [["Coffee", "2.50"], ["Croissant", "3.20"], ["Orange juice", "4.00"]]
     return Document(
         paper=paper,
         blocks=[
             TextBlock(text="MY SHOP", size=44, bold=True, align="center"),
             TextBlock(text="12 Market Street\nOpen daily 8:00–18:00", size=20, align="center"),
             DividerBlock(style="dashed"),
-            TextBlock(text=items, font="Monospace", size=22),
+            ItemsBlock(rows=items),
             DividerBlock(style="double"),
-            TextBlock(text="TOTAL          9.70", font="Monospace", size=26, bold=True),
+            ItemsBlock(rows=[["TOTAL", "9.70"]], size=32, bold=True),
             SpacerBlock(height_mm=3),
             QRBlock(data="https://example.com", size=40),
             TextBlock(text="Thank you! Come again.", size=22, align="center", italic=True),

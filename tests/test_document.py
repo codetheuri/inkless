@@ -1,10 +1,13 @@
 import json
 
+import pytest
+
 from inkless.core.document import (
     BLOCK_TYPES,
     DividerBlock,
     Document,
     ImageBlock,
+    ItemsBlock,
     QRBlock,
     SpacerBlock,
     TextBlock,
@@ -79,3 +82,13 @@ def test_every_block_type_round_trips_with_defaults():
     for cls in BLOCK_TYPES.values():
         block = cls()
         assert block_from_dict(block.to_dict()) == block
+
+
+def test_items_text_round_trip_and_validation():
+    rows = ItemsBlock.rows_from_text("Coffee | 2 | 5.00\n\nNote\n")
+    assert rows == [["Coffee", "2", "5.00"], ["Note"]]
+    assert ItemsBlock.rows_from_text(ItemsBlock(rows=rows).to_text()) == rows
+    assert block_from_dict({"type": "items", "rows": [["a", 2.5]]}).rows == [["a", "2.5"]]
+    for bad in ("text", ["text"], [[]], [[{}]], [["a"] * 9]):
+        with pytest.raises(ValueError):
+            block_from_dict({"type": "items", "rows": bad})

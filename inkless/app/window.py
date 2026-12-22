@@ -22,6 +22,7 @@ from ..core.document import (  # noqa: E402
     DividerBlock,
     Document,
     ImageBlock,
+    ItemsBlock,
     QRBlock,
     SpacerBlock,
     TextBlock,
@@ -47,6 +48,7 @@ STATUS_POLL_SECONDS = 10
 
 NEW_BLOCKS = (
     ("text", "Text", TextBlock.ICON, lambda: TextBlock(text="New text")),
+    ("items", "Items", ItemsBlock.ICON, lambda: ItemsBlock(rows=[["Item", "1.00"]])),
     ("image", "Image", ImageBlock.ICON, ImageBlock),
     ("qr", "QR Code", QRBlock.ICON, lambda: QRBlock(data="https://")),
     ("divider", "Divider", DividerBlock.ICON, DividerBlock),

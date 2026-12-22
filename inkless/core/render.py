@@ -11,6 +11,10 @@ Gray never reaches the printer: printing renders without the hints.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import io
 import os
 import threading
 from collections import OrderedDict
@@ -29,6 +33,7 @@ from .document import (  # noqa: E402
     DividerBlock,
     Document,
     ImageBlock,
+    ItemsBlock,
     QRBlock,
     SpacerBlock,
     TextBlock,
@@ -143,6 +148,19 @@ def render_text(
     return binarize(gray, threshold)
 
 
+def text_width(text: str, *, font: str, size: int, bold: bool) -> int:
+    """Width of the longest line, in dots, without wrapping."""
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)
+    layout = PangoCairo.create_layout(cairo.Context(surface))
+    desc = Pango.FontDescription.from_string(font or "Sans")
+    desc.set_absolute_size(max(4, int(size)) * Pango.SCALE)
+    if bold:
+        desc.set_weight(Pango.Weight.BOLD)
+    layout.set_font_description(desc)
+    layout.set_text(text, -1)
+    return layout.get_pixel_extents()[1].width
+
+
 def _hint_text(text: str, width: int, size: int = 20) -> Image.Image:
     strip = render_text(text, width, size=size, align="center")
     return strip.point([HINT] * 128 + [255] * 128)
@@ -182,16 +200,78 @@ def _render_text_block(block: TextBlock, paper: Paper, preview: bool) -> Image.I
     )
 
 
+def _render_items_block(block: ItemsBlock, paper: Paper, preview: bool) -> Image.Image | None:
+    if not block.rows:
+        return _hint_text("No items yet", paper.width_dots) if preview else None
+    style = {"font": block.font, "size": block.size, "bold": block.bold}
+    gap = max(8, block.size // 2)
+    inner = paper.width_dots - 2 * TEXT_PADDING
+    count = max(len(row) for row in block.rows)
+
+    # Right-hand columns are as wide as their widest cell, but always leave
+    # at least a third of the line for the first column.
+    widths = [
+        max((text_width(row[i], **style) + 2 for row in block.rows if i < len(row)), default=0)
+        for i in range(1, count)
+    ]
+    room = inner - inner // 3 - gap * len(widths)
+    if sum(widths) > room:
+        widths = [max(1, w * room // sum(widths)) for w in widths]
+    first = inner - sum(widths) - gap * len(widths)
+
+    lines = []
+    for row in block.rows:
+        cells = []
+        x = TEXT_PADDING
+        # A row with one cell (a heading or note) may use the whole line.
+        for i, cell in enumerate(row):
+            width = (inner if len(row) == 1 else first) if i == 0 else widths[i - 1]
+            if cell.strip():
+                strip = render_text(cell, width, padding=0, align="right" if i else "left", **style)
+                cells.append((x, strip))
+            x += width + gap
+        height = max((s.height for _x, s in cells), default=block.size)
+        line = Image.new("L", (paper.width_dots, height), 255)
+        for left, strip in cells:
+            line.paste(strip, (left, 0))
+        lines.append(line)
+    return stack(lines, paper.width_dots)
+
+
+# Formats accepted for pictures that arrive as data, e.g. from a website.
+DATA_FORMATS = ("PNG", "JPEG", "GIF", "WEBP", "BMP")
+MAX_DATA_PIXELS = 40_000_000
+
+
+def decode_picture(data: str) -> Image.Image:
+    """Open a base64 picture, with or without a "data:image/...," prefix."""
+    if data.startswith("data:"):
+        data = data.partition(",")[2]
+    try:
+        raw = base64.b64decode("".join(data.split()), validate=True)
+        with Image.open(io.BytesIO(raw), formats=DATA_FORMATS) as src:
+            if src.width * src.height > MAX_DATA_PIXELS:
+                raise RenderError("The picture is too large (40 megapixels at most).")
+            return _flatten(src)
+    except (binascii.Error, ValueError, UnidentifiedImageError, OSError,
+            Image.DecompressionBombError):
+        raise RenderError("The picture data isn't a valid PNG, JPEG, GIF, WebP or BMP.") from None
+
+
 def load_picture(path: str) -> Image.Image:
     """Open any image Pillow understands as grayscale on a white background."""
     try:
         with Image.open(path) as src:
-            img = ImageOps.exif_transpose(src)
-            img.load()
+            return _flatten(src)
     except FileNotFoundError:
         raise RenderError(f"Image not found: {path}") from None
     except (UnidentifiedImageError, OSError) as exc:
         raise RenderError(f"Can't open image {os.path.basename(path)}: {exc}") from None
+
+
+def _flatten(src: Image.Image) -> Image.Image:
+    """Upright and grayscale, with transparency on white."""
+    img = ImageOps.exif_transpose(src)
     if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
         img = img.convert("RGBA")
         white = Image.new("RGBA", img.size, (255, 255, 255, 255))
@@ -201,10 +281,10 @@ def load_picture(path: str) -> Image.Image:
 
 def _render_image_block(block: ImageBlock, paper: Paper, preview: bool) -> Image.Image | None:
     width = paper.width_dots
-    if not block.path:
+    if not block.path and not block.data:
         return _hint_box(width, 140, "Drop an image here or choose one") if preview else None
     try:
-        img = load_picture(block.path)
+        img = decode_picture(block.data) if block.data else load_picture(block.path)
     except RenderError as exc:
         if preview:
             return _hint_box(width, 140, str(exc))
@@ -339,6 +419,7 @@ def _render_spacer(block: SpacerBlock, paper: Paper, preview: bool) -> Image.Ima
 
 _RENDERERS = {
     TextBlock: _render_text_block,
+    ItemsBlock: _render_items_block,
     ImageBlock: _render_image_block,
     QRBlock: _render_qr_block,
     DividerBlock: _render_divider,
@@ -360,8 +441,10 @@ class Renderer:
         self._lock = threading.Lock()
 
     def _key(self, block: Block, paper: Paper, preview: bool) -> str:
-        key = f"{paper.width_dots}|{preview}|{block.cache_key()}"
-        if isinstance(block, ImageBlock) and block.path:
+        # Hashed, because an embedded picture can be megabytes long.
+        content = hashlib.sha256(block.cache_key().encode()).hexdigest()
+        key = f"{paper.width_dots}|{preview}|{block.TYPE}|{content}"
+        if isinstance(block, ImageBlock) and block.path and not block.data:
             try:
                 st = os.stat(block.path)
                 key += f"|{st.st_mtime_ns}|{st.st_size}"

@@ -1,5 +1,8 @@
+import base64
+import io
+
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from inkless.core import templates
 from inkless.core.document import (
@@ -7,6 +10,7 @@ from inkless.core.document import (
     DividerBlock,
     Document,
     ImageBlock,
+    ItemsBlock,
     QRBlock,
     SpacerBlock,
     TextBlock,
@@ -117,3 +121,29 @@ def test_templates_render(renderer, key):
 def test_test_page_renders():
     img = templates.test_page()
     assert img.width == 384 and img.height > 600
+
+
+def test_items_line_up_on_the_right(renderer):
+    img = renderer.render(Document([ItemsBlock(rows=[["Tea", "1.00"], ["Cake", "10.00"]])]))
+    half = img.height // 2
+    edges = [ImageOps.invert(img.crop((0, y, 384, y + half))).getbbox()[2] for y in (0, half)]
+    assert abs(edges[0] - edges[1]) <= 2 and edges[0] > 360
+
+
+def test_long_items_wrap_without_touching_prices(renderer):
+    short = renderer.render(Document([ItemsBlock(rows=[["x", "1.00"]])]))
+    long = renderer.render(Document([ItemsBlock(rows=[["word " * 20, "1.00"]])]))
+    assert long.height > 2 * short.height
+    wide = renderer.render(Document([ItemsBlock(rows=[["a", "b" * 200, "c" * 200, "d"]])]))
+    assert wide.width == 384
+
+
+def test_embedded_pictures(renderer):
+    buf = io.BytesIO()
+    Image.new("L", (10, 10), 0).save(buf, "PNG")
+    data = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    img = renderer.render(Document([ImageBlock(data=data, auto_contrast=False)]))
+    assert img.size == (384, 384) and colors(img) == {0}
+    for bad in ("nonsense!", "data:image/png;base64,AAAA"):
+        with pytest.raises(RenderError):
+            renderer.render(Document([ImageBlock(data=bad)]))
