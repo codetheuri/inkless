@@ -55,6 +55,7 @@ class PrinterInfo:
     detail: str = ""
     accessible: bool = True
     thermal: bool = True
+    usb_id: str = ""  # "0483:5840"; lpN numbers change, this doesn't
 
     @property
     def key(self) -> str:
@@ -78,6 +79,7 @@ class PrinterInfo:
                 name=str(data.get("name") or data["address"]),
                 detail=str(data.get("detail", "")),
                 thermal=bool(data.get("thermal", True)),
+                usb_id=str(data.get("usb_id", "")),
             )
         except (KeyError, TypeError):
             return None
@@ -120,6 +122,7 @@ def find_usb_printers() -> list[PrinterInfo]:
                 detail=f"{dev} · {vid:04x}:{pid:04x}",
                 accessible=os.access(dev, os.W_OK),
                 thermal=(vid, pid) in KNOWN_USB or bool(_THERMAL_NAME.search(product)),
+                usb_id=f"{vid:04x}:{pid:04x}",
             )
         )
     printers.sort(key=lambda p: not p.thermal)
