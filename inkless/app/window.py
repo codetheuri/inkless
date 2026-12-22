@@ -15,7 +15,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from .. import APP_NAME  # noqa: E402
 from ..core import config as cfg  # noqa: E402
-from ..core import permissions, templates  # noqa: E402
+from ..core import permissions, system, templates  # noqa: E402
 from ..core.document import (  # noqa: E402
     FILE_EXTENSION,
     Block,
@@ -176,6 +176,7 @@ class MainWindow(Adw.ApplicationWindow):
             paper_menu.append(paper.label, f"win.paper::{key}")
         printer.append_submenu("Paper Width", paper_menu)
         printer.append("Print Test Page", "win.test-page")
+        printer.append("Use in All Apps…", "win.system-add")
         menu.append_section(None, printer)
 
         about = Gio.Menu()
@@ -272,6 +273,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.print_action = add("print", lambda *_: self.print_or_cancel(), ["<Control>p"])
         add("test-page", lambda *_: self.print_test_page())
+        add("system-add", lambda *_: self.confirm_system_add())
         add("new", lambda *_: self.replace_document(Document(paper=self.document.paper), "New document"),
             ["<Control>n"])
         add("open", lambda *_: self.open_dialog(), ["<Control>o"])
@@ -648,6 +650,46 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.timeout_add(800, lambda: (self.refresh_printers(check=True), False)[1])
         else:
             self.alert("Couldn't Fix Permissions", message)
+        return False
+
+    def confirm_system_add(self) -> None:
+        printer = self.selected
+        if printer is None:
+            self.toast("Choose a printer first")
+            self.printer_button.popup()
+            return
+        dialog = Adw.AlertDialog(
+            heading="Print from Any App?",
+            body=f"This adds “{printer.name}” to your system printers, so it shows up when you "
+                 "press Ctrl+P in Firefox, LibreOffice and other apps. "
+                 "You may be asked for your password.",
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("add", "Add Printer")
+        dialog.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("add")
+        dialog.set_close_response("cancel")
+        paper = self.document.paper
+
+        def work() -> None:
+            try:
+                name, error = system.add_printer(printer, paper), None
+            except PrinterError as exc:
+                name, error = None, str(exc)
+            GLib.idle_add(self._system_added, name, error)
+
+        def on_response(_dialog, response: str) -> None:
+            if response == "add":
+                threading.Thread(target=work, daemon=True).start()
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+
+    def _system_added(self, name: str | None, error: str | None) -> bool:
+        if error:
+            self.alert("Couldn't Add the Printer", error)
+        else:
+            self.toast(f"Added. Look for “{name}” in any app's print dialog.")
         return False
 
     # ========================================================== printing

@@ -214,3 +214,33 @@ def test_queue_names():
 def test_parse_queues_ignores_other_printers():
     text = "device for L3250: usb://EPSON/L3250\ndevice for MP583: inkless://usb/0483/5840\n"
     assert system.parse_queues(text) == {"MP583": "inkless://usb/0483/5840"}
+
+
+@pytest.fixture
+def lpadmin_calls(monkeypatch):
+    calls = []
+    monkeypatch.setattr(system, "_lpadmin", calls.append)
+    monkeypatch.setattr(system, "queues", lambda: {"MP583": "inkless://usb/0483/5840"})
+    return calls
+
+
+def test_only_our_own_queues_can_be_removed(lpadmin_calls):
+    with pytest.raises(PrinterError):
+        system.remove_printer("OfficePrinter")
+    assert lpadmin_calls == []
+    system.remove_printer("MP583")
+    assert lpadmin_calls == [["-x", "MP583"]]
+
+
+def test_add_printer_needs_the_driver(monkeypatch, lpadmin_calls):
+    monkeypatch.setattr(system, "driver_installed", lambda: False)
+    with pytest.raises(PrinterError, match="driver isn't installed"):
+        system.add_printer(USB, "58mm")
+    assert lpadmin_calls == []
+
+
+def test_adding_again_updates_the_same_queue(monkeypatch, lpadmin_calls):
+    monkeypatch.setattr(system, "driver_installed", lambda: True)
+    monkeypatch.setattr(system, "ppd_path", lambda paper: "/x/inkless-58mm.ppd")
+    assert system.add_printer(USB, "58mm") == "MP583"
+    assert lpadmin_calls[0][:5] == ["-p", "MP583", "-E", "-v", "inkless://usb/0483/5840"]

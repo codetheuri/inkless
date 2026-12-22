@@ -214,6 +214,32 @@ def cmd_fix_permissions(args, config) -> int:
     return 0 if ok else 1
 
 
+def cmd_system_add(args, config) -> int:
+    from .core import system
+    from .core.transport import PrinterError
+
+    printer = _pick_printer(args, config)
+    try:
+        name = system.add_printer(printer, args.paper or config["paper"], args.name)
+    except PrinterError as exc:
+        return _fail(str(exc))
+    print(f"Added “{name}”. It now appears in the print dialog of every app.")
+    print(f"Try it: echo Hello | lp -d {name}")
+    return 0
+
+
+def cmd_system_remove(args, config) -> int:
+    from .core import system
+    from .core.transport import PrinterError
+
+    try:
+        system.remove_printer(args.name)
+    except PrinterError as exc:
+        return _fail(str(exc))
+    print(f"Removed “{args.name}”.")
+    return 0
+
+
 def cmd_gui(args, config) -> int:
     from .app.application import run
 
@@ -287,6 +313,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", parents=[common], help="ask the printer how it's doing")
     p.set_defaults(func=cmd_status)
 
+    p = sub.add_parser("system-add", help="let every app print on this printer (Ctrl+P)")
+    p.add_argument("-p", "--printer", help="printer to add (default: the default printer)")
+    p.add_argument("--paper", choices=list(PAPERS), help="paper width")
+    p.add_argument("--name", help="name to show in print dialogs")
+    p.set_defaults(func=cmd_system_add)
+
+    p = sub.add_parser("system-remove", help="undo system-add")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_system_remove)
+
     p = sub.add_parser("fix-permissions", help="let this user print over USB without sudo")
     p.set_defaults(func=cmd_fix_permissions)
     return parser
@@ -302,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     from .core import config as cfg
 
     config = cfg.load()
-    if hasattr(args, "paper"):
+    if hasattr(args, "preview"):
         _apply_common(args, config)
     return args.func(args, config)
 
