@@ -1,0 +1,6 @@
+# Installed by Inkless - thermal printing for Linux.
+#
+# Lets the person logged in at this computer send data to USB printers
+# (/dev/usb/lp*) without sudo, the same way systemd grants access to
+# webcams and sound cards. Remove this file to undo.
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", TAG+="uaccess"
