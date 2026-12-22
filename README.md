@@ -1,0 +1,164 @@
+# Inkless
+
+**Friendly printing for thermal receipt printers on Linux.**
+Receipts, labels, notes, photos and QR codes, over USB or Bluetooth. No drivers to hunt for, no `sudo`, no fuss.
+
+![Inkless editing a receipt, with a live preview of the paper](docs/screenshot.png)
+
+Cheap 58 mm and 80 mm thermal printers usually ship with drivers for Windows and macOS only.
+Linux doesn't need them: the kernel already speaks USB printer, and Bluetooth printers speak a
+simple serial protocol. Inkless adds the missing parts: a friendly app, a command line tool,
+and the one-time permission setup.
+
+## Features
+
+- **What you see is what prints.** The preview shows every single dot, at any zoom.
+- **Blocks you stack:** text, pictures, QR codes, dividers and blank space.
+- **Any font, any language.** Text is drawn by Pango (the engine GTK uses), so Arabic, Chinese,
+  Cyrillic and emoji print correctly, even though the printer has no such fonts.
+- **Photos that look good on thermal paper,** with four dithering styles (Atkinson,
+  Floyd–Steinberg, ordered, threshold), brightness and contrast.
+- **Wi-Fi QR codes.** Type a network name and password; guests scan to join.
+- **USB and Bluetooth**, found automatically. Many Bluetooth printers don't even need pairing.
+- **Printer status:** ready, out of paper or cover open, when the printer reports it.
+- **Templates:** receipt, Wi-Fi card, to-do note, address label, photo print.
+- **Watch it print:** a print head line follows the data as it's sent. Cancel any time.
+- **Command line:** `date | inkless text`, `inkless image cat.jpg`, `inkless qr https://…`
+- Drag and drop pictures, documents or text onto the window. Your work is saved automatically.
+
+## Install
+
+You need a Linux desktop with **GTK 4.12+ and libadwaita 1.5+**: Ubuntu 24.04, Debian 13,
+Fedora 40, Arch, or anything newer.
+
+```sh
+git clone https://github.com/YOUR-ACCOUNT/inkless.git
+cd inkless
+./install.sh
+```
+
+The installer:
+
+1. checks for its dependencies (PyGObject, GTK 4, libadwaita, Pillow, qrcode) and offers to
+   install any that are missing with your package manager (apt, dnf, pacman or zypper);
+2. installs Inkless under `/usr/local` and adds it to your app menu;
+3. installs a udev rule so the person logged in can print over USB without `sudo`
+   (skip it with `--no-udev`).
+
+To remove everything: `sudo ./uninstall.sh` (your settings are kept).
+
+### Try it without installing
+
+```sh
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 python3-pil python3-qrcode
+python3 -m inkless
+```
+
+If USB printing says "no permission", click **Fix…** in the app (or run
+`python3 -m inkless fix-permissions`). That installs the same udev rule as the installer.
+
+## Using the app
+
+1. **Pick your printer** with the chip at the top left. USB printers show up when plugged in.
+   For Bluetooth, switch the printer on and choose **Search for Bluetooth Printers**.
+2. **Build your print** from blocks: click *Text*, *Image*, *QR Code*, *Divider* or *Space*,
+   or start from a template in the menu (☰ → New from Template).
+3. **Press Print** (Ctrl+P).
+
+Use **☰ → Print Test Page** to check your printer: it prints a ruler with a bar at each edge,
+so you can see whether the full width prints. It also prints samples of each dithering style
+and of several scripts.
+
+## Command line
+
+```sh
+inkless                              # open the app
+inkless text "Hello, world"          # print text
+date | inkless text --size 40 --bold # ...or pipe it in
+inkless image photo.jpg --dither floyd
+inkless qr "https://example.com" --caption "Scan me"
+inkless print shopping-list.inkless  # a document saved from the app
+inkless test                         # the test page
+inkless list --scan                  # find printers, including Bluetooth
+inkless use MP583                    # set the default printer
+inkless status                       # ready? out of paper?
+```
+
+Every printing command accepts `--preview out.png` to save the result as an image instead of
+printing, `-p/--printer` to choose a printer (`usb`, `/dev/usb/lp0`, a Bluetooth address or a
+name), `--paper 80mm`, `--feed MM` and `--cut`.
+
+## Printers
+
+Inkless should work with most 58 mm and 80 mm **ESC/POS** thermal printers that connect as a
+**USB printer** or over **Bluetooth Classic (serial port profile)**. That covers the large
+family of no-name receipt printers sold under many brands.
+
+| Printer | USB | Bluetooth | Notes |
+| --- | --- | --- | --- |
+| MP583 (USB ID `0483:5840`, "MIAOBAO 58Printer") | ✓ | ✓ | No pairing needed |
+
+Tried another one? Please open an issue or pull request to add it to the table, whether it
+worked or not. Include the output of `inkless list` and `lsusb`.
+
+Printers that only speak Bluetooth Low Energy (many "cat printer" toys) aren't supported yet.
+
+## Troubleshooting
+
+**"No permission to use the printer."** Click *Fix…* in the app, or run
+`inkless fix-permissions`. On systems without systemd seats, run
+`sudo usermod -aG lp $USER` and log out and back in instead.
+
+**Bluetooth: "Couldn't reach the printer."** Most printers accept one connection at a time.
+Disconnect your phone from the printer (or switch its Bluetooth off), then try again. If it
+still fails, pair the printer in your Bluetooth settings; the PIN is usually `0000` or `1234`.
+
+**Prints are garbled, have gaps, or stop halfway (Bluetooth).** The printer received data faster
+than it could print. Please open an issue with your printer model. (Bluetooth data is currently
+sent at about 16 KB/s, see `BluetoothTransport` in `inkless/core/transport.py`.)
+
+**The edges of the test page are cut off.** Your printer may print fewer than 384 dots per line.
+Please open an issue with a photo of the test page.
+
+## How it works
+
+```
+document (blocks) ──render──▶ black & white image ──ESC/POS──▶ bytes ──▶ USB or Bluetooth
+```
+
+- `inkless/core/render.py` turns blocks into one image exactly as wide as the paper
+  (384 dots for 58 mm, 576 for 80 mm, at 203 dpi), using Pango for text and Pillow for pictures.
+- `inkless/core/dither.py` converts gray to black and white dots.
+- `inkless/core/escpos.py` encodes the image as `GS v 0` raster commands, a part of ESC/POS
+  that practically every thermal printer supports, and decodes status replies.
+- `inkless/core/transport.py` finds printers (`/sys/class/usbmisc` for USB, BlueZ over D-Bus
+  for Bluetooth) and sends the bytes to `/dev/usb/lpN` or an RFCOMM socket.
+- `inkless/app/` is the GTK 4 + libadwaita interface; `inkless/cli.py` is the command line.
+
+Everything prints as an image, so output is identical on every printer, and the preview is exact.
+
+## Development
+
+```sh
+python3 -m venv --system-site-packages .venv   # system site packages provide PyGObject
+.venv/bin/pip install qrcode pytest
+.venv/bin/python -m inkless                     # run the app from source
+.venv/bin/python -m pytest                      # run the tests
+```
+
+`INKLESS_SCREENSHOT=out.png python3 -m inkless` saves a screenshot of the window once it has
+rendered, then quits. This is handy for checking UI changes, including headless runs under
+`xvfb-run`.
+
+## Roadmap
+
+- [ ] Print from any app (Ctrl+P in LibreOffice, Firefox…) via a CUPS driver
+- [ ] `.deb` / Flatpak packages
+- [ ] Barcodes (Code 128, EAN-13)
+- [ ] Local web API, so websites and web apps can print receipts
+- [ ] Bluetooth Low Energy printers
+- [ ] Print darkness and speed settings
+
+## License
+
+MIT. See [LICENSE](LICENSE).
