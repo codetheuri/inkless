@@ -19,6 +19,8 @@ and the one-time permission setup.
 - **Photos that look good on thermal paper,** with four dithering styles (Atkinson,
   Floyd–Steinberg, ordered, threshold), brightness and contrast.
 - **Wi-Fi QR codes.** Type a network name and password; guests scan to join.
+- **Print from any app.** Add the printer to your system once, then press Ctrl+P in Firefox,
+  LibreOffice or anything else. Blank space is skipped to save paper.
 - **USB and Bluetooth**, found automatically. Many Bluetooth printers don't even need pairing.
 - **Printer status:** ready, out of paper or cover open, when the printer reports it.
 - **Templates:** receipt, Wi-Fi card, to-do note, address label, photo print.
@@ -31,6 +33,17 @@ and the one-time permission setup.
 You need a Linux desktop with **GTK 4.12+ and libadwaita 1.5+**: Ubuntu 24.04, Debian 13,
 Fedora 40, Arch, or anything newer.
 
+**Debian, Ubuntu, Kali, Mint:** build the package and install it.
+
+```sh
+git clone https://github.com/codetheuri/inkless.git
+cd inkless
+packaging/build-deb.sh
+sudo apt install ./dist/inkless_*_all.deb
+```
+
+**Other distributions:** use the installer script.
+
 ```sh
 git clone https://github.com/codetheuri/inkless.git
 cd inkless
@@ -41,7 +54,7 @@ The installer:
 
 1. checks for its dependencies (PyGObject, GTK 4, libadwaita, Pillow, qrcode) and offers to
    install any that are missing with your package manager (apt, dnf, pacman or zypper);
-2. installs Inkless under `/usr/local` and adds it to your app menu;
+2. installs Inkless under `/usr/local`, adds it to your app menu, and installs the CUPS driver;
 3. installs a udev rule so the person logged in can print over USB without `sudo`
    (skip it with `--no-udev`).
 
@@ -69,6 +82,24 @@ Use **☰ → Print Test Page** to check your printer: it prints a ruler with a 
 so you can see whether the full width prints. It also prints samples of each dithering style
 and of several scripts.
 
+## Printing from other apps
+
+Choose your printer in Inkless, then **☰ → Use in All Apps…** (or run `inkless system-add`).
+It now appears in every print dialog, over USB or Bluetooth. If the printer is off or out of
+paper, jobs wait and print once it's ready.
+
+The print dialog offers these options:
+
+| Option | Choices |
+| --- | --- |
+| Paper Size | 100 mm to 1 m long, or a custom size |
+| Picture Style | Crisp, Smooth, Retro, Pure Black and White |
+| Save Paper | Skip blank space above and below (default), only below, or print the full page |
+| Feed After Printing | 0, 5, 12 or 25 mm |
+| Cut Paper | Never, after each job, after each page |
+
+From a terminal: `lp -d MP583 file.pdf`. Undo it with `inkless system-remove MP583`.
+
 ## Command line
 
 ```sh
@@ -82,6 +113,7 @@ inkless test                         # the test page
 inkless list --scan                  # find printers, including Bluetooth
 inkless use MP583                    # set the default printer
 inkless status                       # ready? out of paper?
+inkless system-add                   # let every app print on it
 ```
 
 Every printing command accepts `--preview out.png` to save the result as an image instead of
@@ -117,6 +149,9 @@ still fails, pair the printer in your Bluetooth settings; the PIN is usually `00
 than it could print. Please open an issue with your printer model. (Bluetooth data is currently
 sent at about 16 KB/s, see `BluetoothTransport` in `inkless/core/transport.py`.)
 
+**Another app's print never comes out.** Run `lpstat -p` to see what the printer is waiting for.
+Only one program can use the printer at a time, so close other apps that are connected to it.
+
 **The edges of the test page are cut off.** Your printer may print fewer than 384 dots per line.
 Please open an issue with a photo of the test page.
 
@@ -133,6 +168,9 @@ document (blocks) ──render──▶ black & white image ──ESC/POS──�
   that practically every thermal printer supports, and decodes status replies.
 - `inkless/core/transport.py` finds printers (`/sys/class/usbmisc` for USB, BlueZ over D-Bus
   for Bluetooth) and sends the bytes to `/dev/usb/lpN` or an RFCOMM socket.
+- `inkless/driver/` is the CUPS driver: `rastertoinkless` converts pages from other apps with
+  the same dithering and encoding code, the `inkless` backend delivers them, and `ppd.py`
+  generates the printer descriptions.
 - `inkless/app/` is the GTK 4 + libadwaita interface; `inkless/cli.py` is the command line.
 
 Everything prints as an image, so output is identical on every printer, and the preview is exact.
@@ -152,8 +190,9 @@ rendered, then quits. This is handy for checking UI changes, including headless 
 
 ## Roadmap
 
-- [ ] Print from any app (Ctrl+P in LibreOffice, Firefox…) via a CUPS driver
-- [ ] `.deb` / Flatpak packages
+- [x] Print from any app (Ctrl+P in LibreOffice, Firefox…) via a CUPS driver
+- [x] `.deb` package
+- [ ] IPP printer application, to replace the PPD driver before CUPS 3 drops PPD support
 - [ ] Barcodes (Code 128, EAN-13)
 - [ ] Local web API, so websites and web apps can print receipts
 - [ ] Bluetooth Low Energy printers
