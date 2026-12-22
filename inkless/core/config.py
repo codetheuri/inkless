@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "paper": DEFAULT_PAPER,
     "feed_mm": 12.0,  # paper fed after each print, so it clears the tear bar
     "cut": False,  # send a cut command (only for printers with a cutter)
+    "offer_system_printer": True,  # suggest adding the printer to CUPS
     "zoom": "fit",  # or a number: 1, 1.5, 2, ...
 }
 

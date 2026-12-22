@@ -147,6 +147,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.banner.connect("button-clicked", lambda _b: self.fix_permissions())
         toolbar.add_top_bar(self.banner)
 
+        # The driver is installed but other apps can't see the printer yet.
+        self.system_banner = Adw.Banner(
+            title="Want Ctrl+P in Firefox, LibreOffice and other apps to use this printer?",
+            button_label="Set Up…",
+        )
+        self.system_banner.connect("button-clicked", lambda _b: self.confirm_system_add())
+        toolbar.add_top_bar(self.system_banner)
+
         split = Adw.OverlaySplitView(
             sidebar_width_fraction=0.42, min_sidebar_width=360, max_sidebar_width=480,
         )
@@ -512,6 +520,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.status = Status("warning", "Needs permission")
             check = False
         self.banner.set_revealed(any(p.kind == "usb" and not p.accessible for p in usb))
+        if previous is None or self.selected is None or previous.key != self.selected.key:
+            self.offer_system_printer()
         self._update_printer_ui()
         if check and self.selected is not None:
             self.check_status()
@@ -652,6 +662,24 @@ class MainWindow(Adw.ApplicationWindow):
             self.alert("Couldn't Fix Permissions", message)
         return False
 
+    def offer_system_printer(self) -> None:
+        """Show the "Ctrl+P in other apps" banner if this printer isn't set up."""
+        printer = self.selected
+        self.system_banner.set_revealed(False)
+        if printer is None or not self.config.get("offer_system_printer", True):
+            return
+
+        def work() -> None:
+            offer = system.driver_installed() and system.queue_for(printer) is None
+            GLib.idle_add(show, offer)
+
+        def show(offer: bool) -> bool:
+            if self.selected is not None and self.selected.key == printer.key:
+                self.system_banner.set_revealed(offer and not self.banner.get_revealed())
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
     def confirm_system_add(self) -> None:
         printer = self.selected
         if printer is None:
@@ -664,7 +692,7 @@ class MainWindow(Adw.ApplicationWindow):
                  "press Ctrl+P in Firefox, LibreOffice and other apps. "
                  "You may be asked for your password.",
         )
-        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("cancel", "Not Now")
         dialog.add_response("add", "Add Printer")
         dialog.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
         dialog.set_default_response("add")
@@ -681,6 +709,10 @@ class MainWindow(Adw.ApplicationWindow):
         def on_response(_dialog, response: str) -> None:
             if response == "add":
                 threading.Thread(target=work, daemon=True).start()
+            else:  # don't nag; it stays available in the menu
+                self.system_banner.set_revealed(False)
+                self.config["offer_system_printer"] = False
+                cfg.save(self.config)
 
         dialog.connect("response", on_response)
         dialog.present(self)
@@ -689,6 +721,7 @@ class MainWindow(Adw.ApplicationWindow):
         if error:
             self.alert("Couldn't Add the Printer", error)
         else:
+            self.system_banner.set_revealed(False)
             self.toast(f"Added. Look for “{name}” in any app's print dialog.")
         return False
 
