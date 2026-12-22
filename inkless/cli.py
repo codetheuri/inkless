@@ -1,0 +1,311 @@
+"""The ``inkless`` command.
+
+    inkless                       open the app
+    inkless text "Hello"          print text (or pipe it in: date | inkless text)
+    inkless image photo.jpg       print a picture
+    inkless qr https://...        print a QR code
+    inkless test                  print the test page
+    inkless list [--scan]         show printers
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from . import __version__
+
+
+def _fail(message: str) -> int:
+    print(f"inkless: {message}", file=sys.stderr)
+    return 1
+
+
+def _progress_printer(enabled: bool):
+    if not enabled or not sys.stderr.isatty():
+        return None
+
+    def progress(sent: int, total: int) -> None:
+        width = 30
+        done = int(width * sent / total) if total else width
+        sys.stderr.write(f"\r  [{'#' * done}{'.' * (width - done)}] {100 * sent // max(total, 1):3d}%")
+        if sent >= total:
+            sys.stderr.write("\n")
+        sys.stderr.flush()
+
+    return progress
+
+
+def _pick_printer(args, config):
+    from .core.printers import default_printer, list_printers
+    from .core.transport import parse_printer_spec
+
+    printers = list_printers(config)
+    if args.printer:
+        printer = parse_printer_spec(args.printer, printers)
+        if printer is None:
+            raise SystemExit(_fail(f"no printer matches “{args.printer}”. Try: inkless list --scan"))
+        return printer
+    printer = default_printer(config, printers)
+    if printer is None:
+        raise SystemExit(_fail(
+            "no printer found. Plug one in with USB, or find a Bluetooth one with: "
+            "inkless list --scan"
+        ))
+    return printer
+
+
+def _output(args, image, config, printer=None) -> int:
+    """Print ``image``, or save it when --preview was given."""
+    from .core.printers import print_image
+    from .core.transport import PrinterError
+
+    if args.preview:
+        image.save(args.preview)
+        print(f"Saved preview to {args.preview} ({image.width}×{image.height} dots)")
+        return 0
+    printer = printer or _pick_printer(args, config)
+    if not args.quiet:
+        print(f"Printing on {printer.name} ({printer.connection})…", file=sys.stderr)
+    try:
+        print_image(image, printer, config, progress=_progress_printer(not args.quiet))
+    except PrinterError as exc:
+        return _fail(str(exc))
+    except KeyboardInterrupt:
+        return _fail("cancelled")
+    return 0
+
+
+def _apply_common(args, config) -> None:
+    if args.paper:
+        config["paper"] = args.paper
+    if args.feed is not None:
+        config["feed_mm"] = args.feed
+    if args.cut:
+        config["cut"] = True
+
+
+def _render(doc):
+    from .core.render import RenderError, render_document
+
+    try:
+        return render_document(doc)
+    except RenderError as exc:
+        raise SystemExit(_fail(str(exc))) from None
+
+
+def cmd_text(args, config) -> int:
+    from .core.document import Document, TextBlock
+
+    text = " ".join(args.text) if args.text else sys.stdin.read()
+    text = text.rstrip("\n")
+    if not text.strip():
+        return _fail("no text given")
+    block = TextBlock(text=text, size=args.size, bold=args.bold, italic=args.italic,
+                      align=args.align, invert=args.invert, font=args.font)
+    return _output(args, _render(Document([block], paper=config["paper"])), config)
+
+
+def cmd_image(args, config) -> int:
+    from .core.document import Document, ImageBlock
+
+    if not os.path.isfile(args.file):
+        return _fail(f"no such file: {args.file}")
+    block = ImageBlock(path=os.path.abspath(args.file), width=args.width, dither=args.dither,
+                       brightness=args.brightness, contrast=args.contrast)
+    return _output(args, _render(Document([block], paper=config["paper"])), config)
+
+
+def cmd_qr(args, config) -> int:
+    from .core.document import Document, QRBlock, TextBlock
+
+    blocks = [QRBlock(data=args.data, size=args.size)]
+    if args.caption:
+        blocks.append(TextBlock(text=args.caption, size=22, align="center"))
+    return _output(args, _render(Document(blocks, paper=config["paper"])), config)
+
+
+def cmd_print(args, config) -> int:
+    from .core.document import Document
+
+    try:
+        doc = Document.load(args.file)
+    except (OSError, ValueError) as exc:
+        return _fail(f"can't open {args.file}: {exc}")
+    if not args.paper:
+        config["paper"] = doc.paper
+    doc.paper = config["paper"]
+    return _output(args, _render(doc), config)
+
+
+def cmd_test(args, config) -> int:
+    from .core.templates import test_page
+
+    printer = None if args.preview else _pick_printer(args, config)
+    return _output(args, test_page(config["paper"], printer), config, printer)
+
+
+def cmd_list(args, config) -> int:
+    from .core import config as cfg
+    from .core.printers import default_printer, list_printers
+    from .core.transport import PrinterError, find_bluetooth_printers
+
+    if args.scan:
+        print(f"Searching for Bluetooth printers for {args.scan:g} seconds…", file=sys.stderr)
+        try:
+            found = find_bluetooth_printers(scan_seconds=args.scan)
+        except PrinterError as exc:
+            print(f"  {exc}", file=sys.stderr)
+        else:
+            # Remember them: BlueZ forgets unpaired devices soon after a scan.
+            known = {p.address: p for p in cfg.remembered_bluetooth(config)}
+            known.update((p.address, p) for p in found)
+            config["bluetooth_printers"] = [p.to_dict() for p in known.values()][:10]
+            cfg.save(config)
+            print(f"Found {len(found)} Bluetooth printer(s).", file=sys.stderr)
+    printers = list_printers(config)
+    if not printers:
+        print("No printers found. Plug one in with USB, or run: inkless list --scan")
+        return 1
+    chosen = default_printer(config, printers)
+    for p in printers:
+        mark = "*" if chosen and p.key == chosen.key else " "
+        note = "" if p.accessible else "  (needs permission: inkless fix-permissions)"
+        print(f"{mark} {p.name:<24} {p.connection:<10} {p.address}{note}")
+    print("\n* = default. Choose another with: inkless use <name or address>")
+    return 0
+
+
+def cmd_use(args, config) -> int:
+    from .core import config as cfg
+    from .core.printers import list_printers
+    from .core.transport import parse_printer_spec
+
+    printer = parse_printer_spec(args.printer_spec, list_printers(config))
+    if printer is None:
+        return _fail(f"no printer matches “{args.printer_spec}”")
+    cfg.remember_printer(config, printer)
+    cfg.save(config)
+    print(f"Default printer: {printer.name} ({printer.connection}, {printer.address})")
+    return 0
+
+
+def cmd_status(args, config) -> int:
+    from .core.transport import PrinterError, query_status
+
+    printer = _pick_printer(args, config)
+    try:
+        status = query_status(printer)
+    except PrinterError as exc:
+        return _fail(str(exc))
+    if status is None:
+        print(f"{printer.name}: connected (this printer doesn't report its status)")
+    else:
+        print(f"{printer.name}: {status.summary}")
+    return 0 if status is None or status.ready else 2
+
+
+def cmd_fix_permissions(args, config) -> int:
+    from .core import permissions
+
+    ok, message = permissions.install_rule()
+    print(message)
+    return 0 if ok else 1
+
+
+def cmd_gui(args, config) -> int:
+    from .app.application import run
+
+    return run([sys.argv[0], *args.files])
+
+
+def build_parser() -> argparse.ArgumentParser:
+    from .core.dither import MODES
+    from .core.paper import PAPERS
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-p", "--printer", help="printer to use: usb, /dev/usb/lp0, a Bluetooth address, or a name")
+    common.add_argument("--paper", choices=list(PAPERS), help="paper width (default: from settings, 58mm)")
+    common.add_argument("--feed", type=float, metavar="MM", help="paper to feed after printing, in mm")
+    common.add_argument("--cut", action="store_true", help="cut the paper afterwards (printers with a cutter)")
+    common.add_argument("--preview", metavar="FILE.png", help="save what would print as an image instead of printing")
+    common.add_argument("-q", "--quiet", action="store_true", help="no progress output")
+
+    parser = argparse.ArgumentParser(
+        prog="inkless",
+        description="Print text, pictures and QR codes on thermal receipt printers.",
+        epilog="Run without a command to open the app.",
+    )
+    parser.add_argument("--version", action="version", version=f"inkless {__version__}")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    p = sub.add_parser("gui", help="open the app (the default)")
+    p.add_argument("files", nargs="*", help="documents or pictures to open")
+    p.set_defaults(func=cmd_gui)
+
+    p = sub.add_parser("text", parents=[common], help="print text (from arguments or stdin)")
+    p.add_argument("text", nargs="*")
+    p.add_argument("-s", "--size", type=int, default=28, help="text size in dots (default 28)")
+    p.add_argument("-b", "--bold", action="store_true")
+    p.add_argument("-i", "--italic", action="store_true")
+    p.add_argument("--invert", action="store_true", help="white text on black")
+    p.add_argument("-a", "--align", choices=["left", "center", "right"], default="left")
+    p.add_argument("-f", "--font", default="Sans", help="font name, e.g. 'Monospace' or 'DejaVu Serif'")
+    p.set_defaults(func=cmd_text)
+
+    p = sub.add_parser("image", parents=[common], help="print a picture")
+    p.add_argument("file")
+    p.add_argument("-d", "--dither", choices=list(MODES), default="atkinson")
+    p.add_argument("-w", "--width", type=int, default=100, help="width in %% of the paper")
+    p.add_argument("--brightness", type=int, default=0, help="-100 to 100")
+    p.add_argument("--contrast", type=int, default=0, help="-100 to 100")
+    p.set_defaults(func=cmd_image)
+
+    p = sub.add_parser("qr", parents=[common], help="print a QR code")
+    p.add_argument("data")
+    p.add_argument("-c", "--caption", help="text under the code")
+    p.add_argument("-s", "--size", type=int, default=60, help="width in %% of the paper")
+    p.set_defaults(func=cmd_qr)
+
+    p = sub.add_parser("print", parents=[common], help="print a saved .inkless document")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_print)
+
+    p = sub.add_parser("test", parents=[common], help="print the test page")
+    p.set_defaults(func=cmd_test)
+
+    p = sub.add_parser("list", help="show printers")
+    p.add_argument("--scan", type=float, nargs="?", const=10, default=0, metavar="SECONDS",
+                   help="also search for Bluetooth printers (default 10 s)")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("use", help="choose the default printer")
+    p.add_argument("printer_spec", metavar="PRINTER")
+    p.set_defaults(func=cmd_use)
+
+    p = sub.add_parser("status", parents=[common], help="ask the printer how it's doing")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("fix-permissions", help="let this user print over USB without sudo")
+    p.set_defaults(func=cmd_fix_permissions)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        args = parser.parse_args(["gui"])
+
+    from .core import config as cfg
+
+    config = cfg.load()
+    if hasattr(args, "paper"):
+        _apply_common(args, config)
+    return args.func(args, config)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
