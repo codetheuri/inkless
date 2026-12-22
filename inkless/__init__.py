@@ -1,6 +1,6 @@
 """Inkless: friendly printing for thermal receipt printers on Linux."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 APP_ID = "io.github.codetheuri.Inkless"
 APP_NAME = "Inkless"

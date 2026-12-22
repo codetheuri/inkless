@@ -44,8 +44,9 @@ Description: friendly printing for thermal receipt printers
  Prints receipts, labels, photos and QR codes on 58 mm and 80 mm ESC/POS
  thermal printers, over USB or Bluetooth.
  .
- Includes a desktop app with an exact live preview, a command line tool, and
- a CUPS driver that lets every other app print on the same printer.
+ Includes a desktop app with an exact live preview, a command line tool, a
+ CUPS driver that lets every other app print on the same printer, and an
+ optional local web API for printing from websites.
 CONTROL
 
 cat > "$ROOT/DEBIAN/postinst" <<'SCRIPT'

@@ -13,7 +13,7 @@ and the one-time permission setup.
 ## Features
 
 - **What you see is what prints.** The preview shows every single dot, at any zoom.
-- **Blocks you stack:** text, pictures, QR codes, dividers and blank space.
+- **Blocks you stack:** text, item lists with aligned prices, pictures, QR codes, dividers and blank space.
 - **Any font, any language.** Text is drawn by Pango (the engine GTK uses), so Arabic, Chinese,
   Cyrillic and emoji print correctly, even though the printer has no such fonts.
 - **Photos that look good on thermal paper,** with four dithering styles (Atkinson,
@@ -21,6 +21,8 @@ and the one-time permission setup.
 - **Wi-Fi QR codes.** Type a network name and password; guests scan to join.
 - **Print from any app.** Add the printer to your system once, then press Ctrl+P in Firefox,
   LibreOffice or anything else. Blank space is skipped to save paper.
+- **Print from websites.** Web apps can print receipts without a print dialog, once you allow
+  them. See [Printing from websites and scripts](docs/web-api.md).
 - **USB and Bluetooth**, found automatically. Many Bluetooth printers don't even need pairing.
 - **Printer status:** ready, out of paper or cover open, when the printer reports it.
 - **Templates:** receipt, Wi-Fi card, to-do note, address label, photo print.
@@ -100,6 +102,19 @@ The print dialog offers these options:
 
 From a terminal: `lp -d MP583 file.pdf`. Undo it with `inkless system-remove MP583`.
 
+## Printing from websites
+
+Turn on **☰ → Web Printing…** (or run `inkless web on`). Web apps then print with a few lines of
+JavaScript, and scripts with a plain HTTP request:
+
+```js
+const inkless = new Inkless();
+await inkless.connect(); // asks the user, the first time only
+await inkless.print([{ type: "items", rows: [["Coffee", "2.50"]] }]);
+```
+
+Try it in the playground at <http://127.0.0.1:4655/>, or read the [guide](docs/web-api.md).
+
 ## Command line
 
 ```sh
@@ -114,6 +129,7 @@ inkless list --scan                  # find printers, including Bluetooth
 inkless use MP583                    # set the default printer
 inkless status                       # ready? out of paper?
 inkless system-add                   # let every app print on it
+inkless web on                       # let websites ask to print
 ```
 
 Every printing command accepts `--preview out.png` to save the result as an image instead of
@@ -171,6 +187,8 @@ document (blocks) ──render──▶ black & white image ──ESC/POS──�
 - `inkless/driver/` is the CUPS driver: `rastertoinkless` converts pages from other apps with
   the same dithering and encoding code, the `inkless` backend delivers them, and `ppd.py`
   generates the printer descriptions.
+- `inkless/web/` is the local web API: a small HTTP server that only listens on this computer,
+  run by a systemd user service.
 - `inkless/app/` is the GTK 4 + libadwaita interface; `inkless/cli.py` is the command line.
 
 Everything prints as an image, so output is identical on every printer, and the preview is exact.
@@ -192,9 +210,9 @@ rendered, then quits. This is handy for checking UI changes, including headless 
 
 - [x] Print from any app (Ctrl+P in LibreOffice, Firefox…) via a CUPS driver
 - [x] `.deb` package
+- [x] Local web API, so websites and web apps can print receipts
 - [ ] IPP printer application, to replace the PPD driver before CUPS 3 drops PPD support
 - [ ] Barcodes (Code 128, EAN-13)
-- [ ] Local web API, so websites and web apps can print receipts
 - [ ] Bluetooth Low Energy printers
 - [ ] Print darkness and speed settings
 
