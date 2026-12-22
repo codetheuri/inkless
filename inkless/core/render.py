@@ -44,6 +44,8 @@ HINT = 200  # gray used for preview-only hints
 TEXT_PADDING = 6  # dots kept clear at the left and right of text
 TEXT_THRESHOLD = 150  # a little above 50 % so small text stays solid
 
+MAX_BLOCK_HEIGHT = 30_000  # dots, almost 4 metres; Cairo stops at 32767
+
 _ALIGN = {
     "left": Pango.Alignment.LEFT,
     "center": Pango.Alignment.CENTER,
@@ -130,6 +132,8 @@ def render_text(
     _ink, logical = layout.get_pixel_extents()
     pad_y = max(4, int(size) // 5) if invert else 0
     height = max(1, logical.height + 2 * pad_y)
+    if height > MAX_BLOCK_HEIGHT:
+        raise RenderError("This text is too long for one block. Split it up.")
 
     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
     ctx = cairo.Context(surface)
@@ -291,6 +295,8 @@ def _render_image_block(block: ImageBlock, paper: Paper, preview: bool) -> Image
         raise
     target = max(8, round(width * min(max(block.width, 5), 100) / 100))
     height = max(1, round(img.height * target / img.width))
+    if height > MAX_BLOCK_HEIGHT:
+        raise RenderError("This picture is too tall for its width.")
     img = img.resize((target, height), Image.Resampling.LANCZOS)
     if block.auto_contrast:
         img = ImageOps.autocontrast(img, cutoff=1)

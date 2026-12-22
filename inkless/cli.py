@@ -240,6 +240,42 @@ def cmd_system_remove(args, config) -> int:
     return 0
 
 
+def cmd_web(args, config) -> int:
+    from .core import service
+    from .core.transport import PrinterError
+    from .web import DEFAULT_PORT, sites
+
+    action = args.action
+    if action == "serve":
+        from .web.server import serve
+
+        return serve(args.port or DEFAULT_PORT)
+    if action in ("allow", "remove") and not args.site:
+        return _fail(f"which website? For example: inkless web {action} https://shop.example")
+    try:
+        if action == "on":
+            service.enable()
+            print(f"Websites can now ask to print. Try it: http://127.0.0.1:{DEFAULT_PORT}/")
+        elif action == "off":
+            service.disable()
+            print("Web printing is off.")
+        elif action == "allow":
+            print(f"{sites.allow(args.site)} can now print.")
+        elif action == "remove":
+            if not sites.remove(args.site):
+                return _fail(f"{args.site} wasn't on the list")
+            print(f"{args.site} can't print anymore.")
+        else:
+            print(f"Web printing is {'on' if service.active() else 'off'}.")
+            allowed = sites.allowed()
+            print("Allowed websites:" if allowed else "No websites are allowed yet.")
+            for site in allowed:
+                print(f"  {site}")
+    except (PrinterError, ValueError) as exc:
+        return _fail(str(exc))
+    return 0
+
+
 def cmd_gui(args, config) -> int:
     from .app.application import run
 
@@ -322,6 +358,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("system-remove", help="undo system-add")
     p.add_argument("name")
     p.set_defaults(func=cmd_system_remove)
+
+    p = sub.add_parser("web", help="let websites and web apps print")
+    p.add_argument("action", nargs="?", default="status",
+                   choices=["status", "on", "off", "allow", "remove", "serve"],
+                   help="on/off: the background service; allow/remove: a website; "
+                        "serve: run in this terminal")
+    p.add_argument("site", nargs="?", help="website for allow and remove")
+    p.add_argument("--port", type=int, help="port for serve (default 4655)")
+    p.set_defaults(func=cmd_web)
 
     p = sub.add_parser("fix-permissions", help="let this user print over USB without sudo")
     p.set_defaults(func=cmd_fix_permissions)

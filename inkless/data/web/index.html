@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkless playground</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Inkless</h1>
+  <p id="status" role="status">Checking the printer…</p>
+</header>
+<main>
+  <section class="editor">
+    <div class="bar">
+      <label for="example">Example</label>
+      <select id="example"></select>
+      <button id="print" type="button">Print</button>
+    </div>
+    <label for="code">Blocks to print (JSON)</label>
+    <textarea id="code" spellcheck="false" autocomplete="off"></textarea>
+    <p id="message" role="alert"></p>
+    <details>
+      <summary>Use this in your website</summary>
+      <ol>
+        <li>Save <a href="/inkless.js" download>inkless.js</a> into your site.</li>
+        <li>Add this code. The first <code>connect()</code> asks the user for permission.</li>
+      </ol>
+      <pre id="snippet"></pre>
+      <p>From a server or script on this computer:</p>
+      <pre id="curl"></pre>
+    </details>
+  </section>
+  <section class="paper" aria-label="Preview">
+    <div class="slot"></div>
+    <img id="preview" alt="Preview of the print">
+  </section>
+</main>
+<script src="/inkless.js"></script>
+<script src="/playground.js"></script>
+</body>
+</html>

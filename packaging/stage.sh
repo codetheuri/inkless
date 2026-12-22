@@ -55,6 +55,12 @@ for kind in scalable symbolic; do
   done
 done
 
+# Off until the user turns on web printing.
+mkdir -p "$DESTDIR$LIB"
+sed "s#@BINDIR@#$PREFIX/bin#" "$DATA/inkless-web.service" > "$DESTDIR$LIB/inkless-web.service"
+put 644 "$DESTDIR$LIB/inkless-web.service" "$PREFIX/lib/systemd/user/inkless-web.service"
+rm "$DESTDIR$LIB/inkless-web.service"
+
 if [ -n "$CUPS_DIR" ]; then
   # CUPS only runs programs that nobody but root can modify. Mode 755 also
   # tells it to run the backend as the unprivileged "lp" user.

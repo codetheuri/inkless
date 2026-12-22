@@ -1,0 +1,11 @@
+[Unit]
+Description=Inkless web printing (lets approved websites use your receipt printer)
+
+[Service]
+ExecStart=@BINDIR@/inkless web serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
