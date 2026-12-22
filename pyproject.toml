@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inkless"
+version = "0.1.0"
+description = "Friendly printing for thermal receipt printers on Linux, over USB or Bluetooth. No drivers needed."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+# PyGObject, GTK 4 and libadwaita come from your distribution (see README).
+dependencies = ["Pillow>=9.1", "qrcode>=7"]
+keywords = ["thermal printer", "receipt printer", "escpos", "pos", "gtk", "bluetooth"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: GTK",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Printing",
+]
+
+[project.scripts]
+inkless = "inkless.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["inkless*"]
+
+[tool.setuptools.package-data]
+"inkless.data" = ["*.css", "*.rules", "*.desktop", "icons/**/*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
