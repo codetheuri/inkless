@@ -17,7 +17,10 @@ if [ ! -f "$MANIFEST" ]; then
 fi
 
 while IFS= read -r file; do
-  [ -n "$file" ] && rm -f -- "$file"
+  [ -n "$file" ] || continue
+  # Leave files that a later .deb install has taken over.
+  if command -v dpkg >/dev/null && dpkg -S "$file" >/dev/null 2>&1; then continue; fi
+  rm -f -- "$file"
 done < "$MANIFEST"
 rm -rf -- "$LIB"
 
@@ -25,4 +28,9 @@ command -v udevadm >/dev/null && udevadm control --reload-rules || true
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$PREFIX/share/applications" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f "$PREFIX/share/icons/hicolor" || true
 
+if command -v lpstat >/dev/null && LC_ALL=C lpstat -v 2>/dev/null | grep -q ': inkless://'; then
+  echo "These system printers used Inkless and won't work anymore. Remove them with: sudo lpadmin -x NAME"
+  LC_ALL=C lpstat -v | sed -n 's/^device for \(.*\): inkless:.*/    \1/p'
+fi
+rmdir "$PREFIX/share/ppd/inkless" 2>/dev/null || true
 echo "Inkless has been removed. Your settings in ~/.config/inkless were kept."

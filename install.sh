@@ -10,11 +10,9 @@
 #   ./install.sh --no-udev  skip the USB permission rule
 set -euo pipefail
 
-APP_ID="io.github.codetheuri.Inkless"
 PREFIX="${PREFIX:-/usr/local}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$PREFIX/lib/inkless"
-RULE="/etc/udev/rules.d/60-inkless.rules"
 ASSUME_YES=0
 WITH_UDEV=1
 
@@ -34,6 +32,12 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 if [ "$(id -u)" -ne 0 ]; then
   bold "Inkless needs administrator rights to install for all users."
   exec sudo PREFIX="$PREFIX" bash "$0" "$@"
+fi
+
+if command -v dpkg-query >/dev/null &&
+   dpkg-query -W -f='${Status}' inkless 2>/dev/null | grep -q "ok installed"; then
+  echo "The Inkless .deb package is already installed. Remove it first: sudo apt remove inkless" >&2
+  exit 1
 fi
 
 PYTHON="$(command -v python3 || true)"
@@ -104,43 +108,36 @@ ok "All dependencies present"
 # ------------------------------------------------------------ the app
 bold "Installing Inkless to $PREFIX…"
 MANIFEST="$LIB/installed-files.txt"
-rm -rf "$LIB/inkless"
-mkdir -p "$LIB" "$PREFIX/bin" "$PREFIX/share/applications" \
-         "$PREFIX/share/icons/hicolor/scalable/apps" "$PREFIX/share/icons/hicolor/symbolic/apps"
-cp -r "$HERE/inkless" "$LIB/inkless"
-find "$LIB/inkless" -name '__pycache__' -type d -prune -exec rm -rf {} +
-"$PYTHON" -m compileall -q "$LIB/inkless" >/dev/null || true
-: > "$MANIFEST"
-
-cat > "$PREFIX/bin/inkless" <<EOF
-#!/bin/sh
-# Inkless launcher (installed by install.sh)
-exec "$PYTHON" -c 'import sys; sys.path.insert(0, "$LIB"); from inkless.cli import main; sys.exit(main())' "\$@"
-EOF
-chmod 755 "$PREFIX/bin/inkless"
-echo "$PREFIX/bin/inkless" >> "$MANIFEST"
-ok "Command: inkless"
-
-install -m 644 "$HERE/inkless/data/$APP_ID.desktop" "$PREFIX/share/applications/$APP_ID.desktop"
-echo "$PREFIX/share/applications/$APP_ID.desktop" >> "$MANIFEST"
-install -m 644 "$HERE/inkless/data/icons/hicolor/scalable/apps/$APP_ID.svg" \
-               "$PREFIX/share/icons/hicolor/scalable/apps/$APP_ID.svg"
-echo "$PREFIX/share/icons/hicolor/scalable/apps/$APP_ID.svg" >> "$MANIFEST"
-for icon in "$HERE"/inkless/data/icons/hicolor/symbolic/apps/*.svg; do
-  install -m 644 "$icon" "$PREFIX/share/icons/hicolor/symbolic/apps/"
-  echo "$PREFIX/share/icons/hicolor/symbolic/apps/$(basename "$icon")" >> "$MANIFEST"
+CUPS_DIR=""
+for dir in /usr/lib/cups /usr/libexec/cups; do
+  if [ -d "$dir/filter" ]; then CUPS_DIR="$dir"; break; fi
 done
-command -v update-desktop-database >/dev/null && update-desktop-database -q "$PREFIX/share/applications" || true
-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f "$PREFIX/share/icons/hicolor" || true
-ok "App menu entry and icon"
+UDEV_DIR=""
+if [ "$WITH_UDEV" -eq 1 ]; then UDEV_DIR=/etc/udev/rules.d; fi
+
+umask 022
+mkdir -p "$LIB"
+PREFIX="$PREFIX" PYTHON="$PYTHON" CUPS_DIR="$CUPS_DIR" UDEV_DIR="$UDEV_DIR" \
+  bash "$HERE/packaging/stage.sh" > "$MANIFEST"
+"$PYTHON" -m compileall -q "$LIB/inkless" >/dev/null || true
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database -q "$PREFIX/share/applications" || true
+fi
+if command -v gtk-update-icon-cache >/dev/null; then
+  gtk-update-icon-cache -q -t -f "$PREFIX/share/icons/hicolor" || true
+fi
+ok "App, app menu entry, and the “inkless” command"
+if [ -n "$CUPS_DIR" ]; then
+  ok "Printer driver for other apps"
+else
+  warn "CUPS isn't installed, so only Inkless itself can print (no Ctrl+P in other apps)"
+fi
 
 # ------------------------------------------------------------ USB access
 if [ "$WITH_UDEV" -eq 1 ]; then
-  install -m 644 "$HERE/inkless/data/60-inkless.rules" "$RULE"
-  echo "$RULE" >> "$MANIFEST"
   if command -v udevadm >/dev/null; then
-    udevadm control --reload-rules
-    udevadm trigger --subsystem-match=usbmisc --action=change
+    udevadm control --reload-rules || true
+    udevadm trigger --subsystem-match=usbmisc --action=change || true
     udevadm settle --timeout=5 || true
   fi
   if [ -d /run/systemd/seats ]; then
@@ -153,4 +150,5 @@ fi
 
 echo
 bold "Done! Open “Inkless” from your app menu, or run: inkless"
+echo "To print from other apps: open the menu in Inkless and choose “Use in All Apps…”"
 echo "To remove it later: sudo $HERE/uninstall.sh"
