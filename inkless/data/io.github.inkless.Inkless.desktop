@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Inkless
+GenericName=Thermal Printer
+Comment=Print receipts, labels, photos and QR codes on thermal printers
+Exec=inkless gui %F
+Icon=io.github.inkless.Inkless
+Terminal=false
+Categories=Office;Utility;GTK;
+Keywords=printer;thermal;receipt;label;escpos;pos;qr;bluetooth;
+MimeType=image/png;image/jpeg;image/gif;image/bmp;image/webp;
+StartupNotify=true

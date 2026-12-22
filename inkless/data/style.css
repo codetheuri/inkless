@@ -1,0 +1,70 @@
+/* Inkless styling, on top of libadwaita. */
+
+/* The surface the receipt lies on. */
+.desk {
+  background-color: alpha(@window_fg_color, 0.055);
+}
+
+/* Header bar printer chip. */
+.printer-chip {
+  padding-left: 10px;
+  padding-right: 8px;
+}
+.chip-title {
+  font-weight: bold;
+  font-size: 0.9em;
+}
+.chip-subtitle {
+  font-size: 0.8em;
+  opacity: 0.65;
+}
+
+.status-dot {
+  min-width: 9px;
+  min-height: 9px;
+  border-radius: 99px;
+  background-color: alpha(currentColor, 0.3);
+}
+.status-dot.ready   { background-color: @success_color; }
+.status-dot.busy    { background-color: @accent_color; }
+.status-dot.warning { background-color: @warning_color; }
+.status-dot.error   { background-color: @error_color; }
+
+/* Floating labels over the preview. */
+.osd-pill {
+  background-color: alpha(@view_bg_color, 0.92);
+  color: @view_fg_color;
+  border-radius: 99px;
+  padding: 4px 12px;
+  box-shadow: 0 1px 4px alpha(black, 0.12), 0 0 0 1px alpha(black, 0.04);
+}
+.zoom-box {
+  padding: 3px;
+}
+.zoom-box > button.numeric {
+  min-width: 52px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/* Text editing inside a block. */
+textview.block-text,
+textview.block-text > text {
+  background-color: transparent;
+  font-size: 1.05em;
+}
+
+/* "Add block" buttons under the list. */
+.add-button {
+  padding: 8px 2px;
+  border-radius: 12px;
+}
+
+/* Shown while something is dragged over the window. */
+.drop-zone {
+  margin: 18px;
+  border: 3px dashed @accent_color;
+  border-radius: 18px;
+  background-color: alpha(@accent_bg_color, 0.12);
+  color: @accent_color;
+}
