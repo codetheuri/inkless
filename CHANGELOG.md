@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.4.0
+
+The first public release.
+
+- **Design and print** receipts, labels, photos, QR codes and barcodes on 58 mm and 80 mm
+  ESC/POS thermal printers, over USB or Bluetooth, with a preview of every dot.
+- **Barcodes:** Code 128, EAN-13 (and ISBN), EAN-8 and UPC-A. Typos in product numbers are
+  caught, and codes too long to scan are refused.
+- **Print from any app:** add the printer to your system, then use Ctrl+P anywhere.
+- **Print from websites and scripts:** a local web API with a small JavaScript client. Each
+  website needs your permission first.
+- **Command line:** `inkless text`, `image`, `qr`, `barcode` and more.
+
+Developed with an MP583 (58 mm), mostly over Bluetooth. Other ESC/POS printers should work, and
+reports about USB and 80 mm printers are especially welcome.

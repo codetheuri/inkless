@@ -38,14 +38,14 @@ and the one-time permission setup.
 You need a Linux desktop with **GTK 4.12+ and libadwaita 1.5+**: Ubuntu 24.04, Debian 13,
 Fedora 40, Arch, or anything newer.
 
-**Debian, Ubuntu, Kali, Mint:** build the package and install it.
+**Debian, Ubuntu, Kali, Mint:** download the `.deb` from the
+[releases page](https://github.com/codetheuri/inkless/releases), then:
 
 ```sh
-git clone https://github.com/codetheuri/inkless.git
-cd inkless
-packaging/build-deb.sh
-sudo apt install ./dist/inkless_*_all.deb
+sudo apt install ./inkless_*_all.deb
 ```
+
+To build it yourself, run `packaging/build-deb.sh`. The package appears in `dist/`.
 
 **Other distributions:** use the installer script.
 
@@ -210,6 +210,10 @@ python3 -m venv --system-site-packages .venv   # system site packages provide Py
 `INKLESS_SCREENSHOT=out.png python3 -m inkless` saves a screenshot of the window once it has
 rendered, then quits. This is handy for checking UI changes, including headless runs under
 `xvfb-run`.
+
+To release a version, set it in `inkless/__init__.py` and `pyproject.toml`, describe it in
+`CHANGELOG.md`, and push a tag such as `v0.4.0`. GitHub runs the tests, builds the `.deb` and
+drafts the release.
 
 ## Roadmap
 

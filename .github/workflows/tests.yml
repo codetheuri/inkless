@@ -1,0 +1,60 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:24.04", "debian:13"]
+    container: ${{ matrix.system }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cups-client cups-ppdc cups-filters \
+            fonts-noto-core gir1.2-pango-1.0 python3-cairo python3-gi python3-gi-cairo \
+            python3-pil python3-qrcode python3-pytest python3-venv
+      - name: Run the tests
+        run: |
+          python3 -m venv --system-site-packages /tmp/venv
+          /tmp/venv/bin/pip install --quiet zxing-cpp pyflakes
+          /tmp/venv/bin/python -m pyflakes inkless tests
+          /tmp/venv/bin/python -m pytest -q -rs
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and install the .deb
+        run: |
+          packaging/build-deb.sh
+          apt-get update
+          apt-get install -y --no-install-recommends ./dist/inkless_*_all.deb
+      - name: Try the installed program
+        run: |
+          cd /
+          inkless --version
+          inkless text "Hello" --preview /tmp/text.png
+          inkless barcode 4006381333931 --type ean13 --preview /tmp/barcode.png
+          inkless qr "https://example.com" --preview /tmp/qr.png
+          python3 -c "import gi; gi.require_version('Adw', '1'); from gi.repository import Adw; assert Adw.get_minor_version() >= 5"
+          apt-get remove -y inkless
+          test ! -e /usr/lib/inkless

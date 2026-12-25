@@ -1,0 +1,38 @@
+# Push a tag such as v0.4.0 to test, build and draft a release.
+# Look it over on GitHub, then press "Publish release".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          packaging/build-deb.sh
+          test -f "dist/inkless_${GITHUB_REF_NAME#v}_all.deb" || {
+            echo "::error::The tag $GITHUB_REF_NAME doesn't match the version in inkless/__init__.py"
+            exit 1
+          }
+          cd dist && sha256sum ./*.deb | sed 's# \./# #' > SHA256SUMS
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Inkless ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            dist/*.deb dist/SHA256SUMS
