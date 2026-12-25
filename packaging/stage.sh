@@ -55,11 +55,13 @@ for kind in scalable symbolic; do
   done
 done
 
-# Off until the user turns on web printing.
+# Off until the user turns on web printing or adds a driverless printer.
 mkdir -p "$DESTDIR$LIB"
-sed "s#@BINDIR@#$PREFIX/bin#" "$DATA/inkless-web.service" > "$DESTDIR$LIB/inkless-web.service"
-put 644 "$DESTDIR$LIB/inkless-web.service" "$PREFIX/lib/systemd/user/inkless-web.service"
-rm "$DESTDIR$LIB/inkless-web.service"
+for unit in inkless-web.service inkless-ipp.service; do
+  sed "s#@BINDIR@#$PREFIX/bin#" "$DATA/$unit" > "$DESTDIR$LIB/$unit"
+  put 644 "$DESTDIR$LIB/$unit" "$PREFIX/lib/systemd/user/$unit"
+  rm "$DESTDIR$LIB/$unit"
+done
 
 if [ -n "$CUPS_DIR" ]; then
   # CUPS only runs programs that nobody but root can modify. Mode 755 also

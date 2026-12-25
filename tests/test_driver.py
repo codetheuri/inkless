@@ -221,6 +221,7 @@ def lpadmin_calls(monkeypatch):
     calls = []
     monkeypatch.setattr(system, "_lpadmin", calls.append)
     monkeypatch.setattr(system, "queues", lambda: {"MP583": "inkless://usb/0483/5840"})
+    monkeypatch.setattr(system.service, "active", lambda unit: False)
     return calls
 
 

@@ -7,7 +7,8 @@ Reads CUPS raster, writes printer bytes to stdout, reports to stderr.
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from typing import BinaryIO
 
 from PIL import Image, ImageOps
@@ -49,33 +50,51 @@ def trim(image: Image.Image, mode: int) -> Image.Image | None:
     return image.crop((0, box[1] if mode == ppd.TRIM_ALL else 0, image.width, box[3]))
 
 
-def convert(pages: Iterator[Page], log=lambda message: None) -> Iterator[bytes]:
-    paper = get_paper(None)
+@dataclass(frozen=True)
+class PageOptions:
+    dots: int = get_paper(None).width_dots
+    dither: str = ppd.DITHER_CHOICES[0]
+    trim: int = ppd.TRIM_ALL
+    feed_mm: float = ppd.FEED_MM[0]
+    cut: int = ppd.CUT_NEVER
+
+
+def options_from_ppd(page: Page) -> PageOptions:
+    """The choices CUPS copied from our PPD into the page header."""
+    values = page.integers
+    dots = values[ppd.SLOT_DOTS]
+    if dots not in {p.width_dots for p in PAPERS.values()}:
+        dots = get_paper(None).width_dots
+    return PageOptions(
+        dots=dots,
+        dither=_choice(ppd.DITHER_CHOICES, values[ppd.SLOT_DITHER]),
+        trim=values[ppd.SLOT_TRIM],
+        feed_mm=_choice(ppd.FEED_MM, values[ppd.SLOT_FEED]),
+        cut=values[ppd.SLOT_CUT],
+    )
+
+
+def convert(pages: Iterator[Page], log=lambda message: None,
+            options_for: Callable[[Page], PageOptions] = options_from_ppd) -> Iterator[bytes]:
+    paper = get_paper(None)  # only for its resolution
     yield escpos.INITIALIZE
-    feed = cut = 0
+    options = PageOptions()
     printed = False
     for number, page in enumerate(pages, 1):
-        options = page.integers
-        dots = options[ppd.SLOT_DOTS]
-        if dots not in {p.width_dots for p in PAPERS.values()}:
-            dots = paper.width_dots
-        feed = paper.mm(_choice(ppd.FEED_MM, options[ppd.SLOT_FEED]))
-        cut = options[ppd.SLOT_CUT]
-        trimming = options[ppd.SLOT_TRIM]
-
-        image = trim(fit_width(page.image, dots), trimming)
+        options = options_for(page)
+        feed = escpos.feed(paper.mm(options.feed_mm))
+        image = trim(fit_width(page.image, options.dots), options.trim)
         if image is not None:
-            if printed and cut != ppd.CUT_PAGE and trimming != ppd.TRIM_NONE:
+            if printed and options.cut != ppd.CUT_PAGE and options.trim != ppd.TRIM_NONE:
                 yield escpos.feed(paper.mm(PAGE_GAP_MM))
-            mode = _choice(ppd.DITHER_CHOICES, options[ppd.SLOT_DITHER])
-            yield escpos.raster(dither(image, mode))
+            yield escpos.raster(dither(image, options.dither))
             printed = True
-            if cut == ppd.CUT_PAGE:
-                yield escpos.feed(feed) + escpos.cut()
+            if options.cut == ppd.CUT_PAGE:
+                yield feed + escpos.cut()
         log(f"PAGE: {number} 1")
-    if printed and cut != ppd.CUT_PAGE:
-        yield escpos.feed(feed)
-        if cut == ppd.CUT_JOB:
+    if printed and options.cut != ppd.CUT_PAGE:
+        yield feed
+        if options.cut == ppd.CUT_JOB:
             yield escpos.cut()
 
 

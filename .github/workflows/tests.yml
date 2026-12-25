@@ -25,7 +25,7 @@ jobs:
       - name: Install packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cups-client cups-ppdc cups-filters \
+          apt-get install -y --no-install-recommends cups-client cups-ipp-utils cups-ppdc cups-filters \
             fonts-noto-core gir1.2-pango-1.0 python3-cairo python3-gi python3-gi-cairo \
             python3-pil python3-qrcode python3-pytest python3-venv
       - name: Run the tests

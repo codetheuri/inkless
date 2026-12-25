@@ -1,0 +1,11 @@
+[Unit]
+Description=Inkless driverless printing (receipt printers for the local printing system)
+
+[Service]
+ExecStart=@BINDIR@/inkless ipp-serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

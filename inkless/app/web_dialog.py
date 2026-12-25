@@ -79,7 +79,8 @@ class WebDialog(Adw.Dialog):
 
     def _on_switched(self, _row, _param) -> None:
         if not self._busy:
-            self._run(service.enable if self.switch.get_active() else service.disable)
+            change = service.enable if self.switch.get_active() else service.disable
+            self._run(lambda: change(service.WEB))
 
     def _run(self, change) -> None:
         """Change the service (or only look at it) without freezing the app."""
@@ -93,7 +94,7 @@ class WebDialog(Adw.Dialog):
                     change()
             except PrinterError as exc:
                 error = str(exc)
-            GLib.idle_add(self._done, service.active(), error)
+            GLib.idle_add(self._done, service.active(service.WEB), error)
 
         threading.Thread(target=work, daemon=True).start()
 

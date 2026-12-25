@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 
 HEADER_SIZE = 1796
 MAX_DIMENSION = 100_000  # dots; anything larger is a corrupt header
+MAX_PAGE_BYTES = 256 * 1024 * 1024
 
 # sync word: (byte order, pixel data is run-length compressed)
 _SYNC = {
@@ -98,6 +99,8 @@ def read_pages(stream: BinaryIO) -> Iterator[Page]:
             raise RasterError(f"Unsupported page format: color space {space}, {bits} bits.")
         if line_size < (width * bits + 7) // 8 or line_size > MAX_DIMENSION * 4:
             raise RasterError("The page header is inconsistent.")
+        if height * line_size > MAX_PAGE_BYTES:
+            raise RasterError("The page is too large.")
 
         if compressed:
             blank = b"\x00" if space in _WHITE_IS_ZERO else b"\xff"

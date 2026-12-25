@@ -6,16 +6,24 @@ import grp
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import time
 
 from ..driver.ppd import ppd_name
 from ..driver.uri import SCHEME, uri_for
+from ..ipp import DEFAULT_PORT
+from . import service
 from .paper import get_paper
 from .transport import PrinterError, PrinterInfo
 
 CUPS_DIRS = ("/usr/lib/cups", "/usr/libexec/cups")
 PPD_DIRS = ("/usr/share/ppd/inkless", "/usr/local/share/ppd/inkless")
+
+
+# How a driverless queue's address starts; what follows names the device.
+_DRIVERLESS = re.compile(rf"ipp://localhost:{DEFAULT_PORT}/ipp/print/\w+/")
 
 
 def _find(paths: list[str]) -> str | None:
@@ -40,11 +48,11 @@ def queue_name(name: str) -> str:
 
 
 def parse_queues(lpstat_output: str) -> dict[str, str]:
-    """Queue name -> URI, for the queues that use our backend."""
+    """Queue name -> URI, for the queues that print through Inkless."""
     queues = {}
     for line in lpstat_output.splitlines():
-        match = re.match(rf"device for (\S+): ({SCHEME}://\S+)$", line)
-        if match:
+        match = re.match(r"device for (\S+): (\S+)$", line)
+        if match and (match[2].startswith(f"{SCHEME}://") or _DRIVERLESS.match(match[2])):
             queues[match[1]] = match[2]
     return queues
 
@@ -63,7 +71,8 @@ def queue_for(info: PrinterInfo) -> str | None:
         wanted = uri_for(info).split("?")[0]
     except PrinterError:
         return None
-    return next((n for n, uri in queues().items() if uri.split("?")[0] == wanted), None)
+    return next((n for n, uri in queues().items()
+                 if _DRIVERLESS.sub(f"{SCHEME}://", uri).split("?")[0] == wanted), None)
 
 
 def _can_administer() -> bool:
@@ -101,11 +110,11 @@ def _lpadmin(arguments: list[str]) -> None:
     raise PrinterError(f"The printing system refused: {(result.stderr or result.stdout).strip()}")
 
 
-def add_arguments(info: PrinterInfo, paper_id: str, name: str, ppd: str) -> list[str]:
+def add_arguments(info: PrinterInfo, name: str, uri: str, *driver: str) -> list[str]:
     return [
         "-p", name, "-E",
-        "-v", uri_for(info),
-        "-P", ppd,
+        "-v", uri,
+        *driver,
         "-D", f"{info.name} ({info.connection})",
         "-o", "printer-is-shared=false",
         # If a print breaks off halfway, don't reprint it over and over.
@@ -116,18 +125,55 @@ def add_arguments(info: PrinterInfo, paper_id: str, name: str, ppd: str) -> list
     ]
 
 
-def add_printer(info: PrinterInfo, paper_id: str, name: str | None = None) -> str:
-    """Create (or update) the system printer; returns its queue name."""
+def driverless_uri(info: PrinterInfo, paper_id: str) -> str:
+    device = uri_for(info).removeprefix(f"{SCHEME}://").partition("?")[0]
+    return f"ipp://localhost:{DEFAULT_PORT}/ipp/print/{get_paper(paper_id).id}/{device}"
+
+
+def add_printer(info: PrinterInfo, paper_id: str, name: str | None = None,
+                driverless: bool = False) -> str:
+    """Create (or update) the system printer; returns its queue name.
+
+    With ``driverless``, CUPS talks IPP to our background service instead of
+    using the driver. That's how it has to be from CUPS 3 on.
+    """
     ppd = ppd_path(paper_id)
-    if not driver_installed() or ppd is None:
+    if not driverless and (not driver_installed() or ppd is None):
         raise PrinterError("The Inkless printer driver isn't installed yet. Install the .deb "
                            "package or run ./install.sh, then try again.")
     name = queue_name(name) if name else queue_for(info) or queue_name(info.name)
-    _lpadmin(add_arguments(info, paper_id, name, ppd))
+    if driverless:
+        uri = driverless_uri(info, paper_id)
+        service.enable(service.IPP)
+        _wait_for_service()
+        _lpadmin(add_arguments(info, name, uri, "-m", "everywhere"))
+    else:
+        _lpadmin(add_arguments(info, name, uri_for(info), "-P", ppd))
+        _stop_unused_service()
     return name
+
+
+def _wait_for_service() -> None:
+    """CUPS asks the new printer about itself right away."""
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", DEFAULT_PORT), timeout=1).close()
+            return
+        except OSError:
+            time.sleep(0.1)
+    raise PrinterError("The driverless printing service didn't start. "
+                       f"See: journalctl --user -u {service.IPP}")
+
+
+def _stop_unused_service() -> None:
+    if any(_DRIVERLESS.match(uri) for uri in queues().values()):
+        return
+    if service.active(service.IPP):
+        service.disable(service.IPP)
 
 
 def remove_printer(name: str) -> None:
     if name not in queues():
         raise PrinterError(f"“{name}” isn't a system printer added by Inkless.")
     _lpadmin(["-x", name])
+    _stop_unused_service()

@@ -232,7 +232,8 @@ def cmd_system_add(args, config) -> int:
 
     printer = _pick_printer(args, config)
     try:
-        name = system.add_printer(printer, args.paper or config["paper"], args.name)
+        name = system.add_printer(printer, args.paper or config["paper"], args.name,
+                                  driverless=args.driverless)
     except PrinterError as exc:
         return _fail(str(exc))
     print(f"Added “{name}”. It now appears in the print dialog of every app.")
@@ -252,6 +253,13 @@ def cmd_system_remove(args, config) -> int:
     return 0
 
 
+def cmd_ipp_serve(args, config) -> int:
+    from .ipp import DEFAULT_PORT
+    from .ipp.server import serve
+
+    return serve(args.port or DEFAULT_PORT)
+
+
 def cmd_web(args, config) -> int:
     from .core import service
     from .core.transport import PrinterError
@@ -266,10 +274,10 @@ def cmd_web(args, config) -> int:
         return _fail(f"which website? For example: inkless web {action} https://shop.example")
     try:
         if action == "on":
-            service.enable()
+            service.enable(service.WEB)
             print(f"Websites can now ask to print. Try it: http://127.0.0.1:{DEFAULT_PORT}/")
         elif action == "off":
-            service.disable()
+            service.disable(service.WEB)
             print("Web printing is off.")
         elif action == "allow":
             print(f"{sites.allow(args.site)} can now print.")
@@ -278,7 +286,7 @@ def cmd_web(args, config) -> int:
                 return _fail(f"{args.site} wasn't on the list")
             print(f"{args.site} can't print anymore.")
         else:
-            print(f"Web printing is {'on' if service.active() else 'off'}.")
+            print(f"Web printing is {'on' if service.active(service.WEB) else 'off'}.")
             allowed = sites.allowed()
             print("Allowed websites:" if allowed else "No websites are allowed yet.")
             for site in allowed:
@@ -376,6 +384,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--printer", help="printer to add (default: the default printer)")
     p.add_argument("--paper", choices=list(PAPERS), help="paper width")
     p.add_argument("--name", help="name to show in print dialogs")
+    p.add_argument("--driverless", action="store_true",
+                   help="use IPP instead of the CUPS driver; needs you to be logged in")
     p.set_defaults(func=cmd_system_add)
 
     p = sub.add_parser("system-remove", help="undo system-add")
@@ -390,6 +400,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("site", nargs="?", help="website for allow and remove")
     p.add_argument("--port", type=int, help="port for serve (default 4655)")
     p.set_defaults(func=cmd_web)
+
+    p = sub.add_parser("ipp-serve", help="run the driverless printer service in this terminal")
+    p.add_argument("--port", type=int, help="port (default 4656)")
+    p.set_defaults(func=cmd_ipp_serve)
 
     p = sub.add_parser("fix-permissions", help="let this user print over USB without sudo")
     p.set_defaults(func=cmd_fix_permissions)
