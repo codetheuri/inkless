@@ -1,7 +1,7 @@
 # Inkless
 
 **Friendly printing for thermal receipt printers on Linux.**
-Receipts, labels, notes, photos and QR codes, over USB or Bluetooth. No drivers to hunt for, no `sudo`, no fuss.
+Receipts, labels, notes, photos, QR codes and barcodes, over USB or Bluetooth. No drivers to hunt for, no `sudo`, no fuss.
 
 ![Inkless editing a receipt, with a live preview of the paper](docs/screenshot.png)
 
@@ -13,11 +13,14 @@ and the one-time permission setup.
 ## Features
 
 - **What you see is what prints.** The preview shows every single dot, at any zoom.
-- **Blocks you stack:** text, item lists with aligned prices, pictures, QR codes, dividers and blank space.
+- **Blocks you stack:** text, item lists with aligned prices, pictures, QR codes, barcodes, dividers and
+  blank space.
 - **Any font, any language.** Text is drawn by Pango (the engine GTK uses), so Arabic, Chinese,
   Cyrillic and emoji print correctly, even though the printer has no such fonts.
 - **Photos that look good on thermal paper,** with four dithering styles (Atkinson,
   Floyd–Steinberg, ordered, threshold), brightness and contrast.
+- **Barcodes that scan:** Code 128, EAN-13 (and ISBN), EAN-8 and UPC-A. Check digits are added or
+  verified, and bars are never printed too fine to read.
 - **Wi-Fi QR codes.** Type a network name and password; guests scan to join.
 - **Print from any app.** Add the printer to your system once, then press Ctrl+P in Firefox,
   LibreOffice or anything else. Blank space is skipped to save paper.
@@ -25,7 +28,7 @@ and the one-time permission setup.
   them. See [Printing from websites and scripts](docs/web-api.md).
 - **USB and Bluetooth**, found automatically. Many Bluetooth printers don't even need pairing.
 - **Printer status:** ready, out of paper or cover open, when the printer reports it.
-- **Templates:** receipt, Wi-Fi card, to-do note, address label, photo print.
+- **Templates:** receipt, Wi-Fi card, to-do note, address label, price tag, photo print.
 - **Watch it print:** a print head line follows the data as it's sent. Cancel any time.
 - **Command line:** `date | inkless text`, `inkless image cat.jpg`, `inkless qr https://…`
 - Drag and drop pictures, documents or text onto the window. Your work is saved automatically.
@@ -123,6 +126,8 @@ inkless text "Hello, world"          # print text
 date | inkless text --size 40 --bold # ...or pipe it in
 inkless image photo.jpg --dither floyd
 inkless qr "https://example.com" --caption "Scan me"
+inkless barcode TICKET-0042          # Code 128, takes any text
+inkless barcode 4006381333931 --type ean13 --title "Pencils"
 inkless print shopping-list.inkless  # a document saved from the app
 inkless test                         # the test page
 inkless list --scan                  # find printers, including Bluetooth
@@ -197,7 +202,7 @@ Everything prints as an image, so output is identical on every printer, and the 
 
 ```sh
 python3 -m venv --system-site-packages .venv   # system site packages provide PyGObject
-.venv/bin/pip install qrcode pytest
+.venv/bin/pip install qrcode pytest zxing-cpp   # zxing-cpp reads barcodes in the tests
 .venv/bin/python -m inkless                     # run the app from source
 .venv/bin/python -m pytest                      # run the tests
 ```
@@ -211,8 +216,8 @@ rendered, then quits. This is handy for checking UI changes, including headless 
 - [x] Print from any app (Ctrl+P in LibreOffice, Firefox…) via a CUPS driver
 - [x] `.deb` package
 - [x] Local web API, so websites and web apps can print receipts
+- [x] Barcodes (Code 128, EAN-13, EAN-8, UPC-A)
 - [ ] IPP printer application, to replace the PPD driver before CUPS 3 drops PPD support
-- [ ] Barcodes (Code 128, EAN-13)
 - [ ] Bluetooth Low Energy printers
 - [ ] Print darkness and speed settings
 

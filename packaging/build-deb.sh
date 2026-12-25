@@ -41,8 +41,8 @@ Homepage: https://github.com/codetheuri/inkless
 Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-pil, python3-qrcode, gir1.2-gtk-4.0 (>= 4.12), gir1.2-adw-1 (>= 1.5)
 Recommends: cups, cups-filters, bluez, pkexec | policykit-1
 Description: friendly printing for thermal receipt printers
- Prints receipts, labels, photos and QR codes on 58 mm and 80 mm ESC/POS
- thermal printers, over USB or Bluetooth.
+ Prints receipts, labels, photos, QR codes and barcodes on 58 mm and 80 mm
+ ESC/POS thermal printers, over USB or Bluetooth.
  .
  Includes a desktop app with an exact live preview, a command line tool, a
  CUPS driver that lets every other app print on the same printer, and an

@@ -110,6 +110,7 @@ Every field except those in bold is optional. Sizes of text are in dots; there a
 | `image` | **`data`**: base64 or a `data:` URL; `width` (100, percent), `align`, `dither` (`atkinson`, `floyd`, `ordered`, `threshold`), `brightness` and `contrast` (-100 to 100), `auto_contrast`, `invert` |
 | `qr` | **`data`**, `size` (60, percent), `align`, `error_correction` (`L`, `M`, `Q`, `H`) |
 | `qr` for Wi-Fi | `kind: "wifi"`, **`wifi_ssid`**, `wifi_password`, `wifi_security` (`WPA`, `WEP`, `nopass`), `wifi_hidden` |
+| `barcode` | **`data`**, `format` (`code128`, `ean13`, `ean8`, `upca`), `size` (80, percent at most), `height_mm` (12), `show_text` (true), `align` |
 | `divider` | `style` (`solid`, `dashed`, `dotted`, `double`, `zigzag`, `cut`), `thickness`, `spacing` |
 | `space` | `height_mm` (5) |
 
