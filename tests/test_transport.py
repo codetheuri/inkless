@@ -3,6 +3,7 @@ import threading
 import pytest
 
 from inkless.core import config as cfg
+from inkless.core import transport
 from inkless.core.printers import default_printer
 from inkless.core.transport import Cancelled, PrinterInfo, Transport, parse_printer_spec
 
@@ -83,3 +84,17 @@ def test_default_printer_prefers_saved_then_usb():
 def test_printer_info_round_trip():
     assert PrinterInfo.from_dict(BT.to_dict()) == BT
     assert PrinterInfo.from_dict({"nope": 1}) is None
+
+
+def test_waits_for_a_busy_printer(monkeypatch):
+    monkeypatch.setattr(transport.time, "sleep", lambda seconds: None)
+    attempts = []
+
+    class Busy(FakeTransport):
+        def open(self):
+            attempts.append(1)
+            if len(attempts) < 4:
+                raise transport.PrinterBusy("busy")
+
+    with Busy():
+        assert len(attempts) == 4

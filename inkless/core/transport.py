@@ -47,6 +47,10 @@ class Cancelled(PrinterError):
     pass
 
 
+class PrinterBusy(PrinterError):
+    """Another program on this computer is connected to the printer."""
+
+
 @dataclass(frozen=True)
 class PrinterInfo:
     kind: str  # "usb" or "bluetooth"
@@ -260,7 +264,7 @@ def _usb_error(exc: OSError, path: str) -> PrinterError:
     if exc.errno == errno.ENOSPC:
         return PrinterError("The printer is out of paper.")
     if exc.errno == errno.EBUSY:
-        return PrinterError("Another program is using the printer right now.")
+        return PrinterBusy("Another program is using the printer right now.")
     return PrinterError(f"USB printer error: {exc.strerror or exc}")
 
 
@@ -273,6 +277,8 @@ def _bluetooth_error(exc: OSError, name: str) -> PrinterError:
             f"Couldn't reach {name} over Bluetooth. Check that it's switched on, "
             "nearby, and not connected to another device such as your phone."
         )
+    if exc.errno == errno.EBUSY:
+        return PrinterBusy("Another program is using the printer right now.")
     if exc.errno in (errno.ENODEV, errno.ENETDOWN, errno.EADDRNOTAVAIL):
         return PrinterError("Bluetooth is switched off or unavailable.")
     if exc.errno in (errno.EACCES, errno.EPERM):
@@ -281,6 +287,9 @@ def _bluetooth_error(exc: OSError, name: str) -> PrinterError:
             "(the PIN is usually 0000 or 1234)."
         )
     return PrinterError(f"Bluetooth error: {exc.strerror or exc}")
+
+
+BUSY_SECONDS = 10
 
 
 class Transport:
@@ -293,8 +302,17 @@ class Transport:
         self.info = info
 
     def __enter__(self) -> Transport:
-        self.open()
-        return self
+        # The app checks on the printer every few seconds, and other programs
+        # print too, so a busy printer is usually free again in a moment.
+        deadline = time.monotonic() + BUSY_SECONDS
+        while True:
+            try:
+                self.open()
+                return self
+            except PrinterBusy:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
 
     def __exit__(self, *exc) -> None:
         self.close()
