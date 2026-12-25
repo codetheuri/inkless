@@ -105,6 +105,20 @@ The print dialog offers these options:
 
 From a terminal: `lp -d MP583 file.pdf`. Undo it with `inkless system-remove MP583`.
 
+### Without a driver
+
+CUPS 3, the next version of the Linux printing system, won't support printer drivers. Inkless is
+ready for that: it can also act as a modern driverless (IPP) printer.
+
+```sh
+inkless system-add --driverless
+```
+
+This switches the printer over; run `inkless system-add` to switch back. For now the driver is
+the better choice. The driverless printer needs you to be logged in, because it's a background
+service of your user account, and print dialogs show fewer options for it: paper size, copies
+and cutting.
+
 ## Printing from websites
 
 Turn on **☰ → Web Printing…** (or run `inkless web on`). Web apps then print with a few lines of
@@ -192,6 +206,8 @@ document (blocks) ──render──▶ black & white image ──ESC/POS──�
 - `inkless/driver/` is the CUPS driver: `rastertoinkless` converts pages from other apps with
   the same dithering and encoding code, the `inkless` backend delivers them, and `ppd.py`
   generates the printer descriptions.
+- `inkless/ipp/` is the driverless printer: a small IPP server that only listens on this
+  computer, tested with the official IPP 2.0 conformance suite.
 - `inkless/web/` is the local web API: a small HTTP server that only listens on this computer,
   run by a systemd user service.
 - `inkless/app/` is the GTK 4 + libadwaita interface; `inkless/cli.py` is the command line.
@@ -221,7 +237,8 @@ drafts the release.
 - [x] `.deb` package
 - [x] Local web API, so websites and web apps can print receipts
 - [x] Barcodes (Code 128, EAN-13, EAN-8, UPC-A)
-- [ ] IPP printer application, to replace the PPD driver before CUPS 3 drops PPD support
+- [x] Driverless (IPP) printing, ready for CUPS 3
+- [ ] Print from phones and other computers on the same network
 - [ ] Bluetooth Low Energy printers
 - [ ] Print darkness and speed settings
 

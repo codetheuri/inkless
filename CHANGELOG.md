@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **Driverless printing:** `inkless system-add --driverless` sets the printer up over IPP, without
+  a CUPS driver. This is how printing will work from CUPS 3 on.
+- When another program is using the printer for a moment, Inkless now waits for it instead of
+  failing with "Device or resource busy".
+
 ## 0.4.0
 
 The first public release.
