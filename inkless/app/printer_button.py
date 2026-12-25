@@ -132,11 +132,11 @@ class PrinterButton(Gtk.MenuButton):
         elif info.kind == "usb" and not info.accessible:
             detail = "USB · Needs permission"
         else:
-            detail = f"{info.connection} · {info.address}"
+            detail = info.detail if info.wireless else f"USB · {info.address}"
         row.set_subtitle(detail)
         icon = "printer-symbolic" if info.kind == "usb" else "bluetooth-symbolic"
         row.add_prefix(Gtk.Image.new_from_icon_name(icon))
-        if info.kind == "bluetooth":
+        if info.wireless:
             forget = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text="Forget this printer",
                                 valign=Gtk.Align.CENTER, css_classes=["flat"])
             forget.connect("clicked", lambda _b: self._on_forget(info))

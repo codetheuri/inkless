@@ -161,7 +161,7 @@ def cmd_test(args, config) -> int:
 def cmd_list(args, config) -> int:
     from .core import config as cfg
     from .core.printers import default_printer, list_printers
-    from .core.transport import PrinterError, find_bluetooth_printers
+    from .core.transport import PrinterError, find_bluetooth_printers, merge_bluetooth
 
     if args.scan:
         print(f"Searching for Bluetooth printers for {args.scan:g} seconds…", file=sys.stderr)
@@ -171,9 +171,8 @@ def cmd_list(args, config) -> int:
             print(f"  {exc}", file=sys.stderr)
         else:
             # Remember them: BlueZ forgets unpaired devices soon after a scan.
-            known = {p.address: p for p in cfg.remembered_bluetooth(config)}
-            known.update((p.address, p) for p in found)
-            config["bluetooth_printers"] = [p.to_dict() for p in known.values()][:10]
+            known = merge_bluetooth(cfg.remembered_bluetooth(config), found)
+            config["bluetooth_printers"] = [p.to_dict() for p in known][:10]
             cfg.save(config)
             print(f"Found {len(found)} Bluetooth printer(s).", file=sys.stderr)
     printers = list_printers(config)

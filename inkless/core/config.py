@@ -66,7 +66,7 @@ def remembered_bluetooth(config: dict[str, Any]) -> list[PrinterInfo]:
     printers = []
     for item in config.get("bluetooth_printers") or []:
         info = PrinterInfo.from_dict(item) if isinstance(item, dict) else None
-        if info and info.kind == "bluetooth":
+        if info and info.wireless:
             printers.append(info)
     return printers
 
@@ -90,6 +90,6 @@ def set_tuning(config: dict[str, Any], info: PrinterInfo, tuning: Tuning) -> Non
 def remember_printer(config: dict[str, Any], info: PrinterInfo) -> None:
     """Make ``info`` the chosen printer (and remember it if Bluetooth)."""
     config["printer"] = info.to_dict()
-    if info.kind == "bluetooth":
+    if info.wireless:
         others = [p for p in remembered_bluetooth(config) if p.address != info.address]
         config["bluetooth_printers"] = [info.to_dict()] + [p.to_dict() for p in others][:9]

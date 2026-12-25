@@ -36,6 +36,7 @@ from ..core.transport import (  # noqa: E402
     PrinterError,
     PrinterInfo,
     find_bluetooth_printers,
+    merge_bluetooth,
     find_usb_printers,
     query_status,
 )
@@ -572,7 +573,7 @@ class MainWindow(Adw.ApplicationWindow):
                     status = Status("ready" if result.ready and not result.paper_low else
                                     "warning" if result.ready else "error", result.summary)
             except PrinterError:
-                status = Status("error", "Not reachable" if printer.kind == "bluetooth"
+                status = Status("error", "Not reachable" if printer.wireless
                                 else "Not connected")
             GLib.idle_add(self._status_checked, printer, status)
 
@@ -615,9 +616,8 @@ class MainWindow(Adw.ApplicationWindow):
         for info in found:
             self.discovered_bt[info.address] = info
         if remember:
-            known = {p.address: p for p in cfg.remembered_bluetooth(self.config)}
-            known.update((p.address, p) for p in found)
-            self.config["bluetooth_printers"] = [p.to_dict() for p in known.values()][:10]
+            known = merge_bluetooth(cfg.remembered_bluetooth(self.config), found)
+            self.config["bluetooth_printers"] = [p.to_dict() for p in known][:10]
             if cfg.saved_printer(self.config) is None and not any(p.kind == "usb" for p in self.printers):
                 cfg.remember_printer(self.config, found[0])
             cfg.save(self.config)

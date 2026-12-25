@@ -43,7 +43,7 @@ def default_printer(config: dict, printers: list[PrinterInfo]) -> PrinterInfo | 
         for p in printers:
             if p.key == saved.key:
                 return p
-        if saved.kind == "bluetooth":
+        if saved.wireless:
             return saved  # Bluetooth printers don't need to be "present" to try
         # A USB printer may come back on a different lpN after replugging.
         for p in printers:

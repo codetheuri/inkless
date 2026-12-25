@@ -5,7 +5,7 @@ USB: the kernel's ``usblp`` driver exposes every USB printer as
 
 Bluetooth: most thermal printers offer the classic Serial Port Profile
 (RFCOMM), which Python's standard ``socket`` module speaks directly. Many
-don't even need pairing.
+don't even need pairing. Printers with only Low Energy are in ble.py.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ class PrinterBusy(PrinterError):
 
 @dataclass(frozen=True)
 class PrinterInfo:
-    kind: str  # "usb" or "bluetooth"
+    kind: str  # "usb", "bluetooth" (classic) or "ble" (Low Energy)
     address: str  # "/dev/usb/lp0" or "AA:BB:CC:DD:EE:FF"
     name: str
     detail: str = ""
@@ -69,6 +69,10 @@ class PrinterInfo:
     @property
     def connection(self) -> str:
         return "USB" if self.kind == "usb" else "Bluetooth"
+
+    @property
+    def wireless(self) -> bool:
+        return self.kind != "usb"
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -137,11 +141,17 @@ def find_usb_printers() -> list[PrinterInfo]:
 # ------------------------------------------------------------ Bluetooth
 
 
-def _bluez_objects() -> dict:
+def system_bus():
     from gi.repository import Gio
 
-    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-    reply = bus.call_sync(
+    return Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+
+def bluez_objects() -> dict:
+    """Everything BlueZ knows: path -> interface -> properties."""
+    from gi.repository import Gio
+
+    reply = system_bus().call_sync(
         "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
         None, None, Gio.DBusCallFlags.NONE, 3000, None,
     )
@@ -159,21 +169,48 @@ def _looks_like_printer(props: dict) -> bool:
     return has_spp and bool(re.search(r"print|pos|thermal|receipt|mpt|^mp\d", name, re.I))
 
 
+def bluetooth_info(kind: str, address: str, name: str) -> PrinterInfo:
+    label = "Bluetooth LE" if kind == "ble" else "Bluetooth"
+    return PrinterInfo(kind, address, name, f"{label} · {address}")
+
+
 def _bluetooth_printers_from(objects: dict) -> list[PrinterInfo]:
+    from . import ble
+
     found = []
     for _path, interfaces in objects.items():
         props = interfaces.get("org.bluez.Device1")
-        if not props or not _looks_like_printer(props):
+        if not props:
+            continue
+        # Classic is faster, so it wins for printers that have both.
+        services = [u.lower() for u in props.get("UUIDs", [])]
+        classic = props.get("Class") or SPP_UUID in services
+        if _looks_like_printer(props) or (classic and ble.RECEIPT_SERVICE in services):
+            kind = "bluetooth"
+        elif not classic and ble.looks_like_printer(props):
+            kind = "ble"
+        else:
             continue
         address = props.get("Address", "")
-        name = props.get("Alias") or props.get("Name") or address
-        found.append(PrinterInfo("bluetooth", address, name, f"Bluetooth · {address}"))
+        found.append(bluetooth_info(kind, address, props.get("Alias") or props.get("Name") or address))
     return found
+
+
+def merge_bluetooth(known: list[PrinterInfo], found: list[PrinterInfo]) -> list[PrinterInfo]:
+    """``known`` with ``found`` added or updated. A printer with both kinds of
+    Bluetooth is sometimes seen over Low Energy first; that never replaces
+    the classic connection."""
+    merged = {p.address: p for p in known}
+    for info in found:
+        old = merged.get(info.address)
+        if old is None or not (old.kind == "bluetooth" and info.kind == "ble"):
+            merged[info.address] = info
+    return list(merged.values())
 
 
 def bluetooth_adapter_path() -> str | None:
     try:
-        objects = _bluez_objects()
+        objects = bluez_objects()
     except Exception:
         return None
     for path, interfaces in sorted(objects.items()):
@@ -194,7 +231,7 @@ def find_bluetooth_printers(
     from gi.repository import Gio, GLib
 
     try:
-        objects = _bluez_objects()
+        objects = bluez_objects()
     except Exception:
         raise PrinterError("Bluetooth isn't available on this computer.") from None
     adapter = None
@@ -210,7 +247,7 @@ def find_bluetooth_printers(
     if scan_seconds <= 0:
         return _bluetooth_printers_from(objects)
 
-    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    bus = system_bus()
 
     def call(method: str, args=None) -> None:
         bus.call_sync("org.bluez", adapter[0], "org.bluez.Adapter1", method, args,
@@ -229,7 +266,7 @@ def find_bluetooth_printers(
         if "InProgress" not in str(exc):
             raise PrinterError(f"Couldn't start a Bluetooth search: {exc.message}") from None
 
-    found: dict[str, PrinterInfo] = {}
+    found: list[PrinterInfo] = []
     deadline = time.monotonic() + scan_seconds
     try:
         while time.monotonic() < deadline:
@@ -237,18 +274,18 @@ def find_bluetooth_printers(
                 break
             if cancel is None:
                 time.sleep(1.0)
-            current = _bluetooth_printers_from(_bluez_objects())
-            if any(p.address not in found for p in current):
-                found.update((p.address, p) for p in current)
+            current = merge_bluetooth(found, _bluetooth_printers_from(bluez_objects()))
+            if current != found:
+                found = current
                 if on_found:
-                    on_found(list(found.values()))
+                    on_found(found)
     finally:
         if started:
             try:
                 call("StopDiscovery")
             except GLib.Error:
                 pass
-    return list(found.values())
+    return found
 
 
 # ---------------------------------------------------------- transports
@@ -495,6 +532,10 @@ def open_transport(info: PrinterInfo) -> Transport:
         return UsbTransport(info)
     if info.kind == "bluetooth":
         return BluetoothTransport(info)
+    if info.kind == "ble":
+        from .ble import BleTransport
+
+        return BleTransport(info)
     raise PrinterError(f"Unknown printer type: {info.kind}")
 
 
@@ -536,14 +577,15 @@ def query_status(info: PrinterInfo) -> PrinterStatus | None:
 
 def parse_printer_spec(spec: str, known: list[PrinterInfo]) -> PrinterInfo | None:
     """Understand what a user typed: "usb", "/dev/usb/lp0", "bt:AA:BB:...",
-    a Bluetooth address, or (part of) a printer's name."""
+    "ble:AA:BB:..." for Low Energy, a Bluetooth address, or (part of) a name."""
     spec = spec.strip()
     lowered = spec.lower()
     if lowered == "usb":
         return next((p for p in known if p.kind == "usb"), None)
     if lowered in ("bt", "bluetooth"):
-        return next((p for p in known if p.kind == "bluetooth"), None)
-    if lowered.startswith(("usb:", "bt:", "bluetooth:")):
+        return next((p for p in known if p.wireless), None)
+    kind = "ble" if lowered.startswith("ble:") else "bluetooth"
+    if lowered.startswith(("usb:", "bt:", "bluetooth:", "ble:")):
         spec = spec.split(":", 1)[1]
     if spec.startswith("/dev/"):
         match = next((p for p in known if p.address == spec), None)
@@ -551,6 +593,7 @@ def parse_printer_spec(spec: str, known: list[PrinterInfo]) -> PrinterInfo | Non
                                     accessible=os.access(spec, os.W_OK))
     if MAC_RE.match(spec):
         address = spec.upper()
-        match = next((p for p in known if p.address.upper() == address), None)
-        return match or PrinterInfo("bluetooth", address, address, f"Bluetooth · {address}")
+        match = next((p for p in known if p.address.upper() == address
+                      and (kind == "bluetooth" or p.kind == kind)), None)
+        return match or bluetooth_info(kind, address, address)
     return next((p for p in known if lowered in p.name.lower()), None)

@@ -93,7 +93,7 @@ class Job:
 def printer_id(path: str) -> tuple[Paper, str] | None:
     """The paper and the inkless:// address in "/ipp/print/58mm/usb/0483/5840"."""
     match = re.fullmatch(r"/ipp/print/(\w+)/(usb/[0-9a-f]{4}/[0-9a-f]{4}"
-                         r"|bluetooth/[0-9A-F]{2}(?:-[0-9A-F]{2}){5})", path)
+                         r"|(?:bluetooth|ble)/[0-9A-F]{2}(?:-[0-9A-F]{2}){5})", path)
     if match is None or match[1] not in PAPERS:
         return None
     return PAPERS[match[1]], f"inkless://{match[2]}"
@@ -344,8 +344,8 @@ class Printer:
         lengths = ppd.PAGE_LENGTHS_MM
         dpi = (paper.dpi, paper.dpi)
         web = uri.replace("ipp://", "http://")
-        device = self.device.removeprefix("inkless://").replace("bluetooth", "Bluetooth") \
-            .replace("usb", "USB").replace("/", " ", 1)
+        kind, _, address = self.device.removeprefix("inkless://").partition("/")
+        device = {"usb": "USB", "bluetooth": "Bluetooth", "ble": "Bluetooth LE"}[kind] + " " + address
 
         default = media_col(media_size(roll, ppd.DEFAULT_LENGTH_MM), side)
         default_name = media_name(roll, ppd.DEFAULT_LENGTH_MM)
