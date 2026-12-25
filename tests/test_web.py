@@ -208,6 +208,16 @@ def test_preview_is_a_picture_of_the_print(web):
     assert web.printed == []
 
 
+def test_barcodes(web):
+    def preview(data):
+        return web.post("/v1/preview", {"blocks": [
+            {"type": "barcode", "format": "ean13", "data": data}]})
+
+    assert preview("4006381333931")[0].status == 200
+    response, data = preview("4006381333932")
+    assert response.status == 400 and "should end in 1" in data["error"]["message"]
+
+
 def test_many_previews_at_once(web):
     results = []
     threads = [threading.Thread(target=lambda: results.append(web.post("/v1/preview", HELLO)[1]))
@@ -277,6 +287,8 @@ def block(**fields):
     (block(type="text", text="a", uid="x"), "uid"),
     (block(type="text", text="a" * 20_001), "longer"),
     (block(type="text", text="\n" * 5000, size=200), "metres"),
+    (block(type="barcode", data="1", format="qr"), "format"),
+    (block(type="barcode", data="1" * 20_001), "longer"),
     (block(type="image", path="/etc/passwd"), "path"),
     (block(type="image"), "data"),
     (block(type="items", rows="abc"), "blocks[0]"),

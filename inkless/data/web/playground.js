@@ -23,6 +23,11 @@ const EXAMPLES = {
     { type: "text", text: "A042", size: 130, bold: true, align: "center" },
     { type: "text", text: "6 people are ahead of you", size: 22, align: "center" },
   ],
+  "Price tag": [
+    { type: "text", text: "House Blend Coffee", size: 30, bold: true, align: "center" },
+    { type: "text", text: "7.50", size: 90, bold: true, align: "center" },
+    { type: "barcode", format: "ean13", data: "2000000001043" },
+  ],
   "Wi-Fi card": [
     { type: "text", text: "Free Wi-Fi", size: 40, bold: true, align: "center" },
     { type: "qr", kind: "wifi", wifi_ssid: "MyNetwork", wifi_password: "password", size: 70 },

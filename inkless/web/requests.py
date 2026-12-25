@@ -7,6 +7,7 @@ from typing import Any
 
 from PIL import Image
 
+from ..core.barcode import FORMATS
 from ..core.dither import MODES
 from ..core.document import (
     ALIGNMENTS,
@@ -30,6 +31,7 @@ CHOICES = {
     "align": ALIGNMENTS,
     "dither": tuple(MODES),
     "style": tuple(DIVIDER_STYLES),
+    "format": tuple(FORMATS),
     "kind": ("text", "wifi"),
     "error_correction": tuple(QR_ERROR_LEVELS),
     "wifi_security": tuple(WIFI_SECURITY),
@@ -38,6 +40,8 @@ RANGES = {
     ("text", "size"): (8, 240),
     ("items", "size"): (8, 240),
     ("qr", "size"): (10, 100),
+    ("barcode", "size"): (10, 100),
+    ("barcode", "height_mm"): (3, 100),
     ("image", "width"): (5, 100),
     ("image", "brightness"): (-100, 100),
     ("image", "contrast"): (-100, 100),
@@ -106,7 +110,7 @@ def _block(item: Any, where: str):
         elif isinstance(default, str):
             if not isinstance(value, str):
                 raise BadRequest(f"{label} must be text.")
-            if name != "data" or kind == "qr":
+            if name != "data" or kind != "image":
                 if len(value) > MAX_TEXT:
                     raise BadRequest(f"{label} is longer than {MAX_TEXT} characters.")
     if kind == "image" and not item.get("data"):
