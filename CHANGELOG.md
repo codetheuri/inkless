@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- **Print from phones and other computers:** ☰ → Share on Your Network (or `inkless share on`)
+  offers your printer to everyone on the same network. It's made for Android, iPhone, Mac and
+  Linux, with nothing to install on them. It's off until you turn it on.
+- Pages from other apps are converted several times faster.
+
+Sharing was tested with CUPS on another (simulated) computer and against what Android's print
+service expects, but not yet with real phones. Reports are very welcome.
+
 ## 0.5.0
 
 - **Driverless printing:** `inkless system-add --driverless` sets the printer up over IPP, without

@@ -24,6 +24,8 @@ and the one-time permission setup.
 - **Wi-Fi QR codes.** Type a network name and password; guests scan to join.
 - **Print from any app.** Add the printer to your system once, then press Ctrl+P in Firefox,
   LibreOffice or anything else. Blank space is skipped to save paper.
+- **Print from your phone.** Share the printer with phones and computers on your network. See
+  [below](#printing-from-phones-and-other-computers).
 - **Print from websites.** Web apps can print receipts without a print dialog, once you allow
   them. See [Printing from websites and scripts](docs/web-api.md).
 - **USB and Bluetooth**, found automatically. Many Bluetooth printers don't even need pairing.
@@ -119,6 +121,26 @@ the better choice. The driverless printer needs you to be logged in, because it'
 service of your user account, and print dialogs show fewer options for it: paper size, copies
 and cutting.
 
+## Printing from phones and other computers
+
+Turn on **☰ → Share on Your Network…** (or run `inkless share on`). Phones, tablets and computers
+on the same network can then print on your receipt printer without installing anything:
+
+- **Android and iPhone:** open a page or picture, choose *Print* (often under *Share*), and pick
+  the printer, for example "MP583 @ laptop".
+- **Linux and Mac:** it shows up in the print dialog, or add it in the printer settings.
+
+Your computer passes the prints on, so it has to be on, with you logged in. Large pages lose their
+blank margins and shrink to the width of the paper. On Android, choose the 54 × 86 mm paper size;
+long pages come out as one strip.
+
+Sharing is off until you turn it on, because **everyone on the network can print** while it's on,
+also on public Wi-Fi. Prints aren't encrypted. Devices only see their own prints, can't reach
+your other printers, and can print at most 3 m at a time.
+
+> Sharing is new, and hasn't been tried with real phones yet. Please open an issue to say how it
+> went with yours, with the output of `journalctl --user -u inkless-share`.
+
 ## Printing from websites
 
 Turn on **☰ → Web Printing…** (or run `inkless web on`). Web apps then print with a few lines of
@@ -149,6 +171,7 @@ inkless use MP583                    # set the default printer
 inkless status                       # ready? out of paper?
 inkless system-add                   # let every app print on it
 inkless web on                       # let websites ask to print
+inkless share on                     # let phones and computers on your network print
 ```
 
 Every printing command accepts `--preview out.png` to save the result as an image instead of
@@ -187,6 +210,11 @@ sent at about 16 KB/s, see `BluetoothTransport` in `inkless/core/transport.py`.)
 **Another app's print never comes out.** Run `lpstat -p` to see what the printer is waiting for.
 Only one program can use the printer at a time, so close other apps that are connected to it.
 
+**A phone doesn't list the shared printer.** Run `inkless share` to see what's in the way: network
+discovery (Avahi) may be off, or a firewall may block port 4657. The phone has to be on the same
+Wi-Fi, and guest networks often keep devices apart. On Android you can also add the address that
+`inkless share` shows by hand, under Settings → Printing → Default Print Service.
+
 **The edges of the test page are cut off.** Your printer may print fewer than 384 dots per line.
 Please open an issue with a photo of the test page.
 
@@ -207,7 +235,8 @@ document (blocks) ──render──▶ black & white image ──ESC/POS──�
   the same dithering and encoding code, the `inkless` backend delivers them, and `ppd.py`
   generates the printer descriptions.
 - `inkless/ipp/` is the driverless printer: a small IPP server that only listens on this
-  computer, tested with the official IPP 2.0 conformance suite.
+  computer, tested with the official IPP 2.0 conformance suite. `sharing.py` is its variant for
+  the local network, and `discovery.py` announces that one through Avahi.
 - `inkless/web/` is the local web API: a small HTTP server that only listens on this computer,
   run by a systemd user service.
 - `inkless/app/` is the GTK 4 + libadwaita interface; `inkless/cli.py` is the command line.
@@ -238,7 +267,7 @@ drafts the release.
 - [x] Local web API, so websites and web apps can print receipts
 - [x] Barcodes (Code 128, EAN-13, EAN-8, UPC-A)
 - [x] Driverless (IPP) printing, ready for CUPS 3
-- [ ] Print from phones and other computers on the same network
+- [x] Print from phones and other computers on the same network
 - [ ] Bluetooth Low Energy printers
 - [ ] Print darkness and speed settings
 
