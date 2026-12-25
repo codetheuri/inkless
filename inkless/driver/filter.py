@@ -39,12 +39,17 @@ def fit_width(image: Image.Image, dots: int) -> Image.Image:
     return canvas
 
 
+def ink_box(image: Image.Image) -> tuple[int, int, int, int] | None:
+    """The part of the page that isn't blank."""
+    ink = ImageOps.invert(image).point([0] * (256 - BLANK_LEVEL) + [255] * BLANK_LEVEL)
+    return ink.getbbox()
+
+
 def trim(image: Image.Image, mode: int) -> Image.Image | None:
     """Remove blank rows, so a short note doesn't use a page of paper."""
     if mode == ppd.TRIM_NONE:
         return image
-    ink = ImageOps.invert(image).point([0] * (256 - BLANK_LEVEL) + [255] * BLANK_LEVEL)
-    box = ink.getbbox()
+    box = ink_box(image)
     if box is None:
         return None
     return image.crop((0, box[1] if mode == ppd.TRIM_ALL else 0, image.width, box[3]))
