@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- **Bluetooth Low Energy:** receipt printers that only have this kind of Bluetooth now appear in
+  the search and work like any other. Printers that also have classic Bluetooth keep using that,
+  because it's faster.
+
+This was tested against a simulated printer, not yet a real one. If you have a Low Energy receipt
+printer, please report how it goes. "Cat printers" have a language of their own and still don't work.
+
 ## 0.7.0
 
 - **Darker, lighter or slower prints:** ☰ → Print Settings (or `inkless darkness dark`). It applies

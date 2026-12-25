@@ -197,8 +197,8 @@ name), `--paper 80mm`, `--feed MM` and `--cut`.
 ## Printers
 
 Inkless should work with most 58 mm and 80 mm **ESC/POS** thermal printers that connect as a
-**USB printer** or over **Bluetooth Classic (serial port profile)**. That covers the large
-family of no-name receipt printers sold under many brands.
+**USB printer**, over **Bluetooth Classic** (serial port profile) or over **Bluetooth Low
+Energy**. That covers the large family of no-name receipt printers sold under many brands.
 
 | Printer | USB | Bluetooth | Notes |
 | --- | --- | --- | --- |
@@ -207,7 +207,11 @@ family of no-name receipt printers sold under many brands.
 Tried another one? Please open an issue or pull request to add it to the table, whether it
 worked or not. Include the output of `inkless list` and `lsusb`.
 
-Printers that only speak Bluetooth Low Energy (many "cat printer" toys) aren't supported yet.
+Low Energy support is new and has only been tested against a simulated printer, so reports are
+especially welcome. If a printer has both kinds of Bluetooth, Inkless uses Classic, which is
+faster. To use Low Energy anyway: `inkless use ble:00:11:22:33:44:55`, with your printer's address.
+
+"Cat printers" and similar toys don't speak ESC/POS, so they aren't supported yet.
 
 ## Troubleshooting
 
@@ -220,8 +224,13 @@ Disconnect your phone from the printer (or switch its Bluetooth off), then try a
 still fails, pair the printer in your Bluetooth settings; the PIN is usually `0000` or `1234`.
 
 **Prints are garbled, have gaps, or stop halfway (Bluetooth).** The printer received data faster
-than it could print. Please open an issue with your printer model. (Bluetooth data is currently
-sent at about 16 KB/s, see `BluetoothTransport` in `inkless/core/transport.py`.)
+than it could print. Please open an issue with your printer model. (Data is currently sent at
+about 16 KB/s, see `BluetoothTransport` in `inkless/core/transport.py`, or at most 10 KB/s over
+Low Energy, see `BleTransport` in `inkless/core/ble.py`.)
+
+**Your Bluetooth printer isn't found.** Switch it off and on, then search again. If it still
+doesn't appear, run `bluetoothctl devices` right after a search, and open an issue with the name
+your printer has in that list.
 
 **Another app's print never comes out.** Run `lpstat -p` to see what the printer is waiting for.
 Only one program can use the printer at a time, so close other apps that are connected to it.
@@ -246,7 +255,8 @@ document (blocks) ──render──▶ black & white image ──ESC/POS──�
 - `inkless/core/escpos.py` encodes the image as `GS v 0` raster commands, a part of ESC/POS
   that practically every thermal printer supports, and decodes status replies.
 - `inkless/core/transport.py` finds printers (`/sys/class/usbmisc` for USB, BlueZ over D-Bus
-  for Bluetooth) and sends the bytes to `/dev/usb/lpN` or an RFCOMM socket.
+  for Bluetooth) and sends the bytes to `/dev/usb/lpN` or an RFCOMM socket. `ble.py` does the
+  same for Low Energy, where BlueZ delivers the bytes in small pieces.
 - `inkless/driver/` is the CUPS driver: `rastertoinkless` converts pages from other apps with
   the same dithering and encoding code, the `inkless` backend delivers them, and `ppd.py`
   generates the printer descriptions.
@@ -285,7 +295,8 @@ drafts the release.
 - [x] Driverless (IPP) printing, ready for CUPS 3
 - [x] Print from phones and other computers on the same network
 - [x] Print darkness and speed settings
-- [ ] Bluetooth Low Energy printers
+- [x] Bluetooth Low Energy printers that speak ESC/POS
+- [ ] "Cat printers", which have a language of their own
 
 ## License
 

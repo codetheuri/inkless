@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inkless"
-version = "0.7.0"
+version = "0.8.0"
 description = "Friendly printing for thermal receipt printers on Linux, over USB or Bluetooth. No drivers needed."
 readme = "README.md"
 license = { text = "MIT" }
