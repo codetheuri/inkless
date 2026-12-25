@@ -10,6 +10,10 @@ Linux doesn't need them: the kernel already speaks USB printer, and Bluetooth pr
 simple serial protocol. Inkless adds the missing parts: a friendly app, a command line tool,
 and the one-time permission setup.
 
+> **Status:** everything described here is built and covered by automated tests, but only some of it
+> has been tried on real printers. See [what still needs testing](#project-status), and please
+> report how yours does.
+
 ## Features
 
 - **What you see is what prints.** The preview shows every single dot, at any zoom.
@@ -48,7 +52,8 @@ Fedora 40, Arch, or anything newer.
 sudo apt install ./inkless_*_all.deb
 ```
 
-To build it yourself, run `packaging/build-deb.sh`. The package appears in `dist/`.
+No download there yet? Build it yourself: get the source as shown below, then run
+`packaging/build-deb.sh`. The package appears in `dist/`.
 
 **Other distributions:** use the installer script.
 
@@ -82,8 +87,8 @@ If USB printing says "no permission", click **Fix…** in the app (or run
 
 1. **Pick your printer** with the chip at the top left. USB printers show up when plugged in.
    For Bluetooth, switch the printer on and choose **Search for Bluetooth Printers**.
-2. **Build your print** from blocks: click *Text*, *Image*, *QR Code*, *Divider* or *Space*,
-   or start from a template in the menu (☰ → New from Template).
+2. **Build your print** from blocks: click *Text*, *Items*, *Image*, *QR Code*, *Barcode*,
+   *Divider* or *Space*, or start from a template in the menu (☰ → New from Template).
 3. **Press Print** (Ctrl+P).
 
 Use **☰ → Print Test Page** to check your printer: it prints a ruler with a bar at each edge,
@@ -203,7 +208,9 @@ Energy**. That covers the large family of no-name receipt printers sold under ma
 
 | Printer | USB | Bluetooth | Notes |
 | --- | --- | --- | --- |
-| MP583 (USB ID `0483:5840`, "MIAOBAO 58Printer") | ✓ | ✓ | No pairing needed |
+| MP583 (USB ID `0483:5840`, "MIAOBAO 58Printer") | ✓ * | ✓ | No pairing needed |
+
+\* It prints over USB on Linux, but Inkless itself has only been tried with it over Bluetooth.
 
 Tried another one? Please open an issue or pull request to add it to the table, whether it
 worked or not. Include the output of `inkless list` and `lsusb`.
@@ -303,20 +310,25 @@ rendered, then quits. This is handy for checking UI changes, including headless 
 `xvfb-run`.
 
 To release a version, set it in `inkless/__init__.py` and `pyproject.toml`, describe it in
-`CHANGELOG.md`, and push a tag such as `v0.4.0`. GitHub runs the tests, builds the `.deb` and
+`CHANGELOG.md`, and push a tag such as `v1.0.0`. GitHub runs the tests, builds the `.deb` and
 drafts the release.
 
-## Roadmap
+## Project status
 
-- [x] Print from any app (Ctrl+P in LibreOffice, Firefox…) via a CUPS driver
-- [x] `.deb` package
-- [x] Local web API, so websites and web apps can print receipts
-- [x] Barcodes (Code 128, EAN-13, EAN-8, UPC-A)
-- [x] Driverless (IPP) printing, ready for CUPS 3
-- [x] Print from phones and other computers on the same network
-- [x] Print darkness and speed settings
-- [x] Bluetooth Low Energy printers that speak ESC/POS
-- [x] "Cat printers", which have languages of their own
+Everything planned for the first versions is built; the [changelog](CHANGELOG.md) has the details.
+What's missing before 1.0 is experience with real hardware. These parts have only been tested with
+simulated printers and devices:
+
+- [ ] Printing from the app over USB
+- [ ] Barcodes on real paper, read by a real scanner
+- [ ] Darkness and speed settings
+- [ ] Printing from real Android phones and iPhones
+- [ ] 80 mm paper
+- [ ] Bluetooth Low Energy receipt printers
+- [ ] Cat printers
+
+If you can try one of these, please [open an issue](https://github.com/codetheuri/inkless/issues)
+to say how it went, whether it worked or not.
 
 ## License
 
