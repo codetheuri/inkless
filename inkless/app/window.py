@@ -18,6 +18,7 @@ from ..core import config as cfg  # noqa: E402
 from ..core import permissions, system, templates  # noqa: E402
 from ..core.document import (  # noqa: E402
     FILE_EXTENSION,
+    BarcodeBlock,
     Block,
     DividerBlock,
     Document,
@@ -51,6 +52,7 @@ NEW_BLOCKS = (
     ("items", "Items", ItemsBlock.ICON, lambda: ItemsBlock(rows=[["Item", "1.00"]])),
     ("image", "Image", ImageBlock.ICON, ImageBlock),
     ("qr", "QR Code", QRBlock.ICON, lambda: QRBlock(data="https://")),
+    ("barcode", "Barcode", BarcodeBlock.ICON, BarcodeBlock),
     ("divider", "Divider", DividerBlock.ICON, DividerBlock),
     ("space", "Space", SpacerBlock.ICON, SpacerBlock),
 )

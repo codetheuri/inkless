@@ -64,7 +64,7 @@ class InklessApplication(Adw.Application):
             application_icon=APP_ID,
             version=__version__,
             developer_name="The Inkless contributors",
-            comments="Print receipts, labels, photos and QR codes on thermal printers. "
+            comments="Print receipts, labels, photos, QR codes and barcodes on thermal printers. "
                      "No ink, no drivers, no fuss.",
             license_type=Gtk.License.MIT_X11,
         )

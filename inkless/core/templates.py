@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 from .. import __version__
 from .dither import MODES, dither
 from .document import (
+    BarcodeBlock,
     DividerBlock,
     Document,
     ImageBlock,
@@ -101,6 +102,20 @@ def label(paper: str = "58mm") -> Document:
     )
 
 
+def price_tag(paper: str = "58mm") -> Document:
+    return Document(
+        paper=paper,
+        blocks=[
+            TextBlock(text="House Blend Coffee", size=30, bold=True, align="center"),
+            TextBlock(text="Whole beans, 250 g", size=20, align="center"),
+            TextBlock(text="7.50", size=90, bold=True, align="center"),
+            # Numbers starting with 2 are reserved for a shop's own products.
+            BarcodeBlock(data="2000000001043", format="ean13"),
+            DividerBlock(style="cut"),
+        ],
+    )
+
+
 def photo(paper: str = "58mm") -> Document:
     return Document(
         paper=paper,
@@ -116,6 +131,7 @@ TEMPLATES = {
     "wifi": ("Wi-Fi card", wifi_card),
     "todo": ("To-do note", todo_note),
     "label": ("Address label", label),
+    "price": ("Price tag", price_tag),
     "photo": ("Photo print", photo),
     "blank": ("Blank", lambda paper="58mm": Document(paper=paper)),
 }

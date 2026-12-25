@@ -4,6 +4,7 @@
     inkless text "Hello"          print text (or pipe it in: date | inkless text)
     inkless image photo.jpg       print a picture
     inkless qr https://...        print a QR code
+    inkless barcode ABC-123       print a barcode
     inkless test                  print the test page
     inkless list [--scan]         show printers
 """
@@ -123,6 +124,17 @@ def cmd_qr(args, config) -> int:
     blocks = [QRBlock(data=args.data, size=args.size)]
     if args.caption:
         blocks.append(TextBlock(text=args.caption, size=22, align="center"))
+    return _output(args, _render(Document(blocks, paper=config["paper"])), config)
+
+
+def cmd_barcode(args, config) -> int:
+    from .core.document import BarcodeBlock, Document, TextBlock
+
+    blocks = [TextBlock(text=args.title, size=26, align="center")] if args.title else []
+    blocks.append(BarcodeBlock(data=args.data, format=args.type, size=args.size,
+                               height_mm=args.height, show_text=not args.no_text))
+    if not args.data.strip():
+        return _fail("nothing to encode")
     return _output(args, _render(Document(blocks, paper=config["paper"])), config)
 
 
@@ -283,6 +295,7 @@ def cmd_gui(args, config) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from .core.barcode import FORMATS
     from .core.dither import MODES
     from .core.paper import PAPERS
 
@@ -296,7 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="inkless",
-        description="Print text, pictures and QR codes on thermal receipt printers.",
+        description="Print text, pictures, QR codes and barcodes on thermal receipt printers.",
         epilog="Run without a command to open the app.",
     )
     parser.add_argument("--version", action="version", version=f"inkless {__version__}")
@@ -329,6 +342,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-c", "--caption", help="text under the code")
     p.add_argument("-s", "--size", type=int, default=60, help="width in %% of the paper")
     p.set_defaults(func=cmd_qr)
+
+    p = sub.add_parser("barcode", parents=[common], help="print a barcode")
+    p.add_argument("data", help="text or number; a missing EAN or UPC check digit is added")
+    p.add_argument("-t", "--type", choices=list(FORMATS), default="code128",
+                   help="default code128, which takes any text")
+    p.add_argument("--title", help="text above the barcode, such as a product name")
+    p.add_argument("-s", "--size", type=int, default=80, help="largest width in %% of the paper")
+    p.add_argument("--height", type=float, default=12, metavar="MM", help="height of the bars")
+    p.add_argument("--no-text", action="store_true", help="don't print the text under the bars")
+    p.set_defaults(func=cmd_barcode)
 
     p = sub.add_parser("print", parents=[common], help="print a saved .inkless document")
     p.add_argument("file")

@@ -11,11 +11,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
+from ..core.barcode import FORMAT_HELP, FORMATS  # noqa: E402
 from ..core.dither import MODES  # noqa: E402
 from ..core.document import (  # noqa: E402
     DIVIDER_STYLES,
     QR_ERROR_LEVELS,
     WIFI_SECURITY,
+    BarcodeBlock,
     Block,
     DividerBlock,
     ImageBlock,
@@ -88,6 +90,7 @@ class BlockRow(Adw.ExpanderRow):
             ItemsBlock: self._build_items,
             ImageBlock: self._build_image,
             QRBlock: self._build_qr,
+            BarcodeBlock: self._build_barcode,
             DividerBlock: self._build_divider,
             SpacerBlock: self._build_space,
         }[type(block)]
@@ -345,6 +348,14 @@ class BlockRow(Adw.ExpanderRow):
         self._combo("Error correction", "error_correction", QR_ERROR_LEVELS,
                     {k: "Higher levels survive smudges but make a denser code"
                      for k in QR_ERROR_LEVELS})
+        self._align()
+
+    def _build_barcode(self, block: BarcodeBlock) -> None:
+        self._text_view = self._entry("Text or number", "data")
+        self._combo("Type", "format", FORMATS, FORMAT_HELP)
+        self._switch("Show text", "show_text", "Print the text or number under the bars")
+        self._spin("Size", "size", 20, 100, 5, subtitle="Up to this percent of the paper width")
+        self._spin("Height", "height_mm", 3, 50, 1, subtitle="In millimetres")
         self._align()
 
     def _build_divider(self, block: DividerBlock) -> None:

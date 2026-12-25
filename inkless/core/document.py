@@ -194,6 +194,23 @@ class QRBlock(Block):
         return self.data.strip().splitlines()[0] if self.data.strip() else "Empty QR code"
 
 
+@dataclass
+class BarcodeBlock(Block):
+    TYPE: ClassVar[str] = "barcode"
+    LABEL: ClassVar[str] = "Barcode"
+    ICON: ClassVar[str] = "inkless-barcode-symbolic"
+
+    data: str = ""
+    format: str = "code128"  # see barcode.FORMATS
+    size: int = 80  # percent of the printable width, at most
+    height_mm: float = 12.0  # of the bars
+    show_text: bool = True
+    align: str = "center"
+
+    def summary(self) -> str:
+        return self.data.strip() or "Empty barcode"
+
+
 DIVIDER_STYLES = {
     "solid": "Solid",
     "dashed": "Dashed",
@@ -232,7 +249,8 @@ class SpacerBlock(Block):
 
 BLOCK_TYPES: dict[str, type[Block]] = {
     cls.TYPE: cls
-    for cls in (TextBlock, ItemsBlock, ImageBlock, QRBlock, DividerBlock, SpacerBlock)
+    for cls in (TextBlock, ItemsBlock, ImageBlock, QRBlock, BarcodeBlock, DividerBlock,
+                SpacerBlock)
 }
 
 

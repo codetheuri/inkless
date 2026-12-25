@@ -27,8 +27,10 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo  # noqa: E402
 from PIL import Image, ImageDraw, ImageEnhance, ImageOps, UnidentifiedImageError  # noqa: E402
 
+from . import barcode  # noqa: E402
 from .dither import binarize, dither  # noqa: E402
 from .document import (  # noqa: E402
+    BarcodeBlock,
     Block,
     DividerBlock,
     Document,
@@ -348,6 +350,94 @@ def _render_qr_block(block: QRBlock, paper: Paper, preview: bool) -> Image.Image
     return _place(code, width, block.align, height=code.height + 2 * quiet * module)
 
 
+# Narrower bars than this (a quarter of a millimetre) blur on thermal paper.
+MIN_BAR_DOTS = 2
+# The paper is wider than the print head, so this much blank space beside the
+# printed area always counts towards the space a scanner needs.
+PAPER_MARGIN_DOTS = 24
+
+
+def _render_barcode_block(block: BarcodeBlock, paper: Paper, preview: bool) -> Image.Image | None:
+    width = paper.width_dots
+    if not block.data.strip():
+        return _hint_box(width, 140, "Type something to encode") if preview else None
+    try:
+        code = barcode.encode(block.format, block.data)
+        return _draw_barcode(code, block, paper)
+    except (barcode.BarcodeError, RenderError) as exc:
+        if preview:
+            return _hint_box(width, 140, str(exc))
+        raise RenderError(f"Barcode “{block.data.strip()[:40]}”: {exc}") from None
+
+
+def _draw_barcode(code: barcode.Barcode, block: BarcodeBlock, paper: Paper) -> Image.Image:
+    width = paper.width_dots
+    count = len(code.modules)
+    groups = code.groups if block.show_text else ()
+
+    def margins(module: int) -> tuple[int, int]:
+        """Dots to keep free left and right of the bars."""
+        quiet = max(0, code.quiet * module - PAPER_MARGIN_DOTS)
+        before = max((-start for _t, start, _e in groups), default=0) * module
+        after = max((end - count for _t, _s, end in groups), default=0) * module
+        return max(quiet, before), max(quiet, after)
+
+    def fits(module: int) -> bool:
+        return count * module + sum(margins(module)) <= width
+
+    module = MIN_BAR_DOTS
+    if not fits(module):
+        raise RenderError(f"This is too long for a barcode on {paper.id[:-2]} mm paper. "
+                          "Shorten it, or use a QR code.")
+    target = width * min(max(block.size, 10), 100) / 100
+    while count * (module + 1) <= target and fits(module + 1):
+        module += 1
+
+    bars_width = count * module
+    left, right = margins(module)
+    x0 = {"left": left, "right": width - right - bars_width}.get(
+        block.align, min(max((width - bars_width) // 2, left), width - right - bars_width))
+    bars = max(8, paper.mm(min(max(block.height_mm, 3), 100)))
+
+    # The digits under the bars, as (strip, centre).
+    labels = []
+    if groups:
+        size = min(10 * module, 32)
+        labels = [(_label(text, size), x0 + (start + end) * module / 2)
+                  for text, start, end in groups]
+    elif block.show_text:
+        # Control characters and doubled spaces have no useful printed form.
+        text = " ".join("".join(c if c.isprintable() else " " for c in code.text).split())
+        size = 24
+        while size > 14 and text_width(text, font="Sans", size=size, bold=False) > width:
+            size -= 2
+        if text:
+            labels = [(_label(text, size), x0 + bars_width / 2)]
+
+    gap = 4
+    label_height = max((strip.height for strip, _x in labels), default=0)
+    pad = 8  # above and below, so the bars never touch the next block
+    height = pad + bars + (gap + label_height if labels else 0) + pad
+    img = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(img)
+    for i, bit in enumerate(code.modules):
+        if bit == "1":
+            guard = groups and any(start <= i < end for start, end in code.guards)
+            bottom = pad + bars + (gap + label_height // 2 if guard else 0)
+            draw.rectangle([x0 + i * module, pad, x0 + (i + 1) * module - 1, bottom - 1], fill=0)
+    for strip, centre in labels:
+        x = min(max(round(centre - strip.width / 2), 0), max(0, width - strip.width))
+        img.paste(strip, (x, pad + bars + gap))
+    return img
+
+
+def _label(text: str, size: int) -> Image.Image:
+    """One line of text, cut to its ink."""
+    strip = render_text(text, text_width(text, font="Sans", size=size, bold=False) + 4,
+                        size=size, padding=0)
+    return strip.crop(ImageOps.invert(strip).getbbox() or (0, 0, 1, 1))
+
+
 def _render_divider(block: DividerBlock, paper: Paper, preview: bool) -> Image.Image:
     width = paper.width_dots
     t = min(max(int(block.thickness), 1), 24)
@@ -428,6 +518,7 @@ _RENDERERS = {
     ItemsBlock: _render_items_block,
     ImageBlock: _render_image_block,
     QRBlock: _render_qr_block,
+    BarcodeBlock: _render_barcode_block,
     DividerBlock: _render_divider,
     SpacerBlock: _render_spacer,
 }
