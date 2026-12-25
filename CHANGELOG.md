@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+- **Cat printers:** the tiny Bluetooth printers that normally only work with a phone app, such as
+  GB01, GB02, GB03, GT01, MX05 to MX10, X6 and MXW01. They appear in the Bluetooth search and work
+  everywhere: in the app, with Ctrl+P, from websites and from phones.
+- Darkness and speed settings work on them too (the MXW01 only has darkness), within safe limits.
+- Inkless now also shows when a printer reports that it's too hot or its battery is low.
+
+This was tested against simulated printers, not yet real ones. If you have a cat printer, please
+report how it goes, with the name it has in the Bluetooth search.
+
 ## 0.8.0
 
 - **Bluetooth Low Energy:** receipt printers that only have this kind of Bluetooth now appear in
