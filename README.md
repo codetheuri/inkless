@@ -89,6 +89,16 @@ Use **☰ → Print Test Page** to check your printer: it prints a ruler with a 
 so you can see whether the full width prints. It also prints samples of each dithering style
 and of several scripts.
 
+### Too pale, or too dark?
+
+Open **☰ → Print Settings…** and print the **Darkness Test**. It prints a strip at every level: pick
+the one with the blackest black where the text is still sharp. If all strips look the same, or
+stray characters appear, choose the other *Printer Commands* and test again.
+
+*Slow* speed can make small text and barcodes sharper. Darker prints take longer, use more power,
+and wear the print head a little faster, so go no darker than you need. While both are *Normal*,
+Inkless leaves the printer's own settings alone.
+
 ## Printing from other apps
 
 Choose your printer in Inkless, then **☰ → Use in All Apps…** (or run `inkless system-add`).
@@ -104,6 +114,10 @@ The print dialog offers these options:
 | Save Paper | Skip blank space above and below (default), only below, or print the full page |
 | Feed After Printing | 0, 5, 12 or 25 mm |
 | Cut Paper | Never, after each job, after each page |
+| Darkness, Speed | As in the app's Print Settings, unless you choose otherwise |
+
+After changing darkness or speed in the app, or updating Inkless, choose **Use in All Apps…** again
+to pass the change on.
 
 From a terminal: `lp -d MP583 file.pdf`. Undo it with `inkless system-remove MP583`.
 
@@ -169,6 +183,8 @@ inkless test                         # the test page
 inkless list --scan                  # find printers, including Bluetooth
 inkless use MP583                    # set the default printer
 inkless status                       # ready? out of paper?
+inkless darkness --test              # which darkness looks best?
+inkless darkness dark                # use that one from now on
 inkless system-add                   # let every app print on it
 inkless web on                       # let websites ask to print
 inkless share on                     # let phones and computers on your network print
@@ -268,8 +284,8 @@ drafts the release.
 - [x] Barcodes (Code 128, EAN-13, EAN-8, UPC-A)
 - [x] Driverless (IPP) printing, ready for CUPS 3
 - [x] Print from phones and other computers on the same network
+- [x] Print darkness and speed settings
 - [ ] Bluetooth Low Energy printers
-- [ ] Print darkness and speed settings
 
 ## License
 

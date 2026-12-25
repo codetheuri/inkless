@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- **Darker, lighter or slower prints:** ☰ → Print Settings (or `inkless darkness dark`). It applies
+  to the app, the command line, websites and phones, and is an option for other apps.
+- **Darkness test:** prints a strip at every level, so you can pick the best one for your printer.
+- The app now has settings for feeding and cutting the paper after each print.
+
+Printers don't agree on how to set darkness, so Inkless knows two sets of commands. These haven't
+been tried on many printers yet: please report what the darkness test shows on yours.
+
 ## 0.6.0
 
 - **Print from phones and other computers:** ☰ → Share on Your Network (or `inkless share on`)
