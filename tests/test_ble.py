@@ -1,10 +1,3 @@
-import json
-import select
-import shutil
-import subprocess
-import sys
-from pathlib import Path
-
 import pytest
 
 from inkless.core import ble, transport
@@ -42,7 +35,6 @@ def seen(**props):
     ({"Alias": "LEDDMX-03-1FF7", "UUIDs": [ble.PORTS[3][0]]}, None),
     ({"Alias": "HP OfficeJet 5200"}, None),
     ({"Alias": "Position Sensor"}, None),
-    ({"Alias": "GT01", "UUIDs": [ble.CAT_SERVICE]}, None),
     ({"Alias": "Headphones", "Class": 0x240404, "UUIDs": []}, None),
 ])
 def test_kinds(props, kind):
@@ -68,53 +60,6 @@ def test_addresses_and_settings():
 
 
 # --------------------------------------------------- against a pretend BlueZ
-
-
-def first_line(process):
-    assert select.select([process.stdout], [], [], 10)[0], "it never started"
-    return process.stdout.readline().strip()
-
-
-@pytest.fixture
-def bluez(monkeypatch, tmp_path):
-    if not shutil.which("dbus-daemon"):
-        pytest.skip("dbus-daemon isn't installed")
-    from gi.repository import Gio
-
-    conf = tmp_path / "bus.conf"
-    conf.write_text(
-        '<busconfig><type>session</type>'
-        f'<listen>unix:dir={tmp_path}</listen><policy context="default">'
-        '<allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/>'
-        '<allow own="*"/></policy></busconfig>')
-    daemon = subprocess.Popen(["dbus-daemon", f"--config-file={conf}", "--print-address", "--nofork"],
-                              stdout=subprocess.PIPE, text=True)
-    address = first_line(daemon)
-    log, running = tmp_path / "log", [daemon]
-
-    def start(**settings):
-        settings = {"advertised": [SERVICE], "service": SERVICE, "mtu": 103, "characteristics": {
-            WRITER: ["write", "write-without-response"], ANSWERS: ["notify"]}, **settings}
-        fake = subprocess.Popen([sys.executable, str(Path(__file__).with_name("fake_bluez.py")),
-                                 address, str(log), json.dumps(settings)], stdout=subprocess.PIPE, text=True)
-        running.append(fake)
-        assert first_line(fake) == "ready"
-        flags = Gio.DBusConnectionFlags
-        connection = Gio.DBusConnection.new_for_address_sync(
-            address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None)
-        monkeypatch.setattr(transport, "system_bus", lambda: connection)
-        monkeypatch.setattr(ble, "system_bus", lambda: connection)
-        monkeypatch.setattr(ble.BleTransport, "bytes_per_second", 1_000_000)
-        monkeypatch.setattr(transport, "BUSY_SECONDS", 0)
-        monkeypatch.setattr(ble, "FIND_SECONDS", 1)
-        monkeypatch.setattr(ble, "LOCK_NAME", f"\0{tmp_path}-")
-        return lambda: [json.loads(line) for line in log.read_text().splitlines()]
-
-    yield start
-    for process in reversed(running):
-        process.terminate()
-        process.wait()
-        process.stdout.close()
 
 
 def names(events):
@@ -205,11 +150,9 @@ def test_prints_without_answers(bluez):
     assert written(events())[-1] == b"hello"
 
 
-@pytest.mark.parametrize("service, message", [
-    (ble.CAT_SERVICE, "cat printer"), ("0000180f-0000-1000-8000-00805f9b34fb", "doesn't offer")])
-def test_other_devices(bluez, service, message):
-    bluez(service=service, characteristics={"0000ae01-0000-1000-8000-00805f9b34fb": ["write"]})
-    with pytest.raises(PrinterError, match=message):
+def test_other_devices(bluez):
+    bluez(service="0000180f-0000-1000-8000-00805f9b34fb", characteristics={WRITER: ["write"]})
+    with pytest.raises(PrinterError, match="doesn't offer"):
         transport.send(BLE, b"hello")
 
 

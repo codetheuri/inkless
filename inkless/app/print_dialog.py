@@ -47,6 +47,8 @@ class PrintDialog(Adw.Dialog):
         button = Gtk.Button(label="Print", valign=Gtk.Align.CENTER)
         button.connect("clicked", self._on_test_clicked)
         test.add_suffix(button)
+        # Cat printers have only one way to do it, and no cutter.
+        self.commands.set_visible(self._printer is None or not self._printer.cat)
         for row in (self.darkness, self.speed, self.commands, test):
             group.add(row)
         return group
@@ -84,6 +86,7 @@ class PrintDialog(Adw.Dialog):
         cut = Adw.SwitchRow(title="Cut Paper", subtitle="Only for printers with a cutter",
                             active=bool(self._config["cut"]))
         cut.connect("notify::active", lambda row, _p: self._store("cut", row.get_active()))
+        cut.set_visible(self._printer is None or not self._printer.cat)
         group.add(feed)
         group.add(cut)
         return group

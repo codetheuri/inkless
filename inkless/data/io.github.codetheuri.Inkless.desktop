@@ -7,6 +7,6 @@ Exec=inkless gui %F
 Icon=io.github.codetheuri.Inkless
 Terminal=false
 Categories=Office;Utility;GTK;
-Keywords=printer;thermal;receipt;label;escpos;pos;qr;bluetooth;
+Keywords=printer;thermal;receipt;label;escpos;pos;qr;bluetooth;cat printer;
 MimeType=image/png;image/jpeg;image/gif;image/bmp;image/webp;
 StartupNotify=true

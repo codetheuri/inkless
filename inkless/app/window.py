@@ -570,7 +570,7 @@ class MainWindow(Adw.ApplicationWindow):
                 if result is None:
                     status = Status("ready", "Connected")
                 else:
-                    status = Status("ready" if result.ready and not result.paper_low else
+                    status = Status("ready" if result.ready and not (result.paper_low or result.battery_low) else
                                     "warning" if result.ready else "error", result.summary)
             except PrinterError:
                 status = Status("error", "Not reachable" if printer.wireless
@@ -796,7 +796,7 @@ class MainWindow(Adw.ApplicationWindow):
             try:
                 if darkness_commands:
                     strips = [strip for _level, strip in
-                              templates.darkness_strips(paper, darkness_commands)]
+                              templates.darkness_strips(paper, darkness_commands, printer.cat)]
                     GLib.idle_add(self.paper_view.set_image, stack(strips, strips[0].width))
                     print_darkness_test(printer, config, darkness_commands, progress=progress,
                                         cancel=self.cancel_print)

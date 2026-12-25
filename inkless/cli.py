@@ -246,7 +246,8 @@ def cmd_darkness(args, config) -> int:
         cfg.set_tuning(config, printer, tuning)
         cfg.save(config)
     print(f"{printer.name}: darkness {DARKNESS[tuning.darkness].lower()}, "
-          f"speed {SPEED[tuning.speed].lower()}, {COMMANDS[tuning.commands]} commands")
+          f"speed {SPEED[tuning.speed].lower()}"
+          + ("" if printer.cat else f", {COMMANDS[tuning.commands]} commands"))
     if changes:
         print("To use this in other apps too, run: inkless system-add")
     return 0

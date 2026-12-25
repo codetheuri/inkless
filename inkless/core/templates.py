@@ -214,7 +214,8 @@ def test_page(paper_id: str = "58mm", printer: PrinterInfo | None = None) -> Ima
     return stack(strips, width)
 
 
-def darkness_strips(paper_id: str, commands: str) -> list[tuple[str, Image.Image]]:
+def darkness_strips(paper_id: str, commands: str,
+                    cat: bool = False) -> list[tuple[str, Image.Image]]:
     """What the darkness test prints: for each level, a strip that shows
     whether text stays sharp, thin lines survive and black is really black."""
     paper = get_paper(paper_id)
@@ -234,9 +235,9 @@ def darkness_strips(paper_id: str, commands: str) -> list[tuple[str, Image.Image
         strips.append((level, stack([title, sample, pattern], width)))
     intro = stack([
         render_text("Darkness test", width, size=36, bold=True, align="center"),
-        render_text("Pick the strip with the blackest black where the text is still sharp. "
-                    "If all look the same, try the other printer commands.\n"
-                    f"This test: {COMMANDS[commands]} commands", width, size=18, align="center"),
+        render_text("Pick the strip with the blackest black where the text is still sharp." + (
+                    "" if cat else " If all look the same, try the other printer commands.\n"
+                    f"This test: {COMMANDS[commands]} commands"), width, size=18, align="center"),
         Image.new("L", (width, 16), 255),
     ], width)
     level, first = strips[0]

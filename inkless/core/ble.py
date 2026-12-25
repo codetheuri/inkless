@@ -1,11 +1,11 @@
-"""Printers on Bluetooth Low Energy that speak ESC/POS.
+"""Printers on Bluetooth Low Energy.
 
 Classic Bluetooth gives a printer a serial port. Low Energy has none, so
 makers invented their own: a "characteristic" that takes a few bytes at a
 time. BlueZ connects and writes for us, over D-Bus.
 
-"Cat printers" also use Low Energy but have a language of their own, which
-Inkless doesn't speak yet.
+"Cat printers" also use Low Energy but have languages of their own: this
+module connects to them, and cat.py does the talking.
 """
 
 from __future__ import annotations
@@ -14,12 +14,17 @@ import os
 import re
 import select
 import socket
+import threading
 import time
+from typing import NamedTuple
 
+from . import cat
+from .escpos import PrinterStatus
 from .transport import (
     PrinterBusy,
     PrinterError,
     PrinterInfo,
+    Progress,
     Transport,
     bluez_objects,
     system_bus,
@@ -39,7 +44,9 @@ PORTS = (
      "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"),
     (_BASE.format("ff00"), _BASE.format("ff02"), _BASE.format("ff01")),
 )
-CAT_SERVICE = _BASE.format("ae30")
+# Cats announce themselves with either one.
+CAT_SERVICES = (_BASE.format("ae30"), _BASE.format("af30"))
+CAT_WRITER, CAT_ANSWERS, CAT_PICTURE = map(_BASE.format, ("ae01", "ae02", "ae03"))
 
 _NAME = re.compile(r"^(mpt|mtp|pos|xp|rpp)-|thermal|receipt|^bluetooth ?printer|^printer\d", re.I)
 
@@ -48,12 +55,31 @@ LOCK_NAME = "\0inkless-ble-"  # the zero means it isn't a file
 MAX_WRITE = 200  # bytes; printers have small buffers, whatever they negotiate
 
 
-def looks_like_printer(props: dict) -> bool:
-    """Whether a device seen over Low Energy is one of ours. Only the first
-    service is used for nothing but printers, so otherwise the name decides."""
+class Port(NamedTuple):
+    """A characteristic we write to."""
+
+    path: str
+    write_type: str
+    limit: int  # bytes at a time
+
+
+def looks_like_cat(props: dict) -> bool:
+    """Whether a device seen over Bluetooth seems to be a cat printer. Their
+    service is also in a few other gadgets, so cat.meet() makes sure."""
     services = {str(u).lower() for u in props.get("UUIDs", [])}
-    if CAT_SERVICE in services:
+    if RECEIPT_SERVICE in services:
         return False
+    if not services.isdisjoint(CAT_SERVICES):
+        return True
+    # Only classic Bluetooth has a class, and then the name could be anything's.
+    return not props.get("Class") and cat.known_name(props.get("Alias") or props.get("Name") or "")
+
+
+def looks_like_printer(props: dict) -> bool:
+    """Whether a device seen over Low Energy is a receipt printer. Only the
+    first service is used for nothing but printers, so otherwise the name
+    decides."""
+    services = {str(u).lower() for u in props.get("UUIDs", [])}
     name = props.get("Alias") or props.get("Name") or ""
     return RECEIPT_SERVICE in services or bool(_NAME.search(name))
 
@@ -76,15 +102,15 @@ def _unreachable(name: str) -> PrinterError:
 
 
 class BleTransport(Transport):
-    chunk_size = 20  # until the printer says it takes more
     bytes_per_second = 10_000
 
     def __init__(self, info: PrinterInfo):
         super().__init__(info)
         self._lock: socket.socket | None = None
         self._device: str | None = None
-        self._writer = ""
-        self._write_type = "request"
+        self._port = Port("", "request", 20)
+        self._picture_port: Port | None = None  # cats only
+        self._cat: cat.CatPrinter | None = None
         self._answers: int | None = None  # a socket with what the printer says
         self._hang_up = False
 
@@ -200,23 +226,35 @@ class BleTransport(Transport):
         return found
 
     def _choose_port(self, characteristics: dict[tuple[str, str], tuple[str, dict]]) -> None:
-        for service, writer, answers in PORTS:
+        def port(service: str, writer: str) -> Port | None:
             path, props = characteristics.get((service, writer), ("", {}))
             flags = props.get("Flags", [])
-            if "write" in flags or "write-without-response" in flags:
-                break
-        else:
-            if any(service == CAT_SERVICE for service, _ in characteristics):
-                raise PrinterError(f"{self.info.name} is a “cat printer” with a language of its "
-                                   "own, which Inkless doesn't speak yet.")
-            raise PrinterError(f"{self.info.name} doesn't offer a way to print that Inkless knows.")
-        self._writer = path
-        # With "request" the printer confirms every piece, so none get lost.
-        self._write_type = "request" if "write" in flags else "command"
-        self.chunk_size = max(20, min(int(props.get("MTU", 23)) - 3, MAX_WRITE))
-        path, props = characteristics.get((service, answers), ("", {}))
-        if "notify" in props.get("Flags", []):
-            self._listen(path)
+            if "write" not in flags and "write-without-response" not in flags:
+                return None
+            # With "request" the printer confirms every piece, so none get lost.
+            return Port(path, "request" if "write" in flags else "command",
+                        max(20, min(int(props.get("MTU", 23)) - 3, MAX_WRITE)))
+
+        def listen(service: str, answers: str) -> None:
+            path, props = characteristics.get((service, answers), ("", {}))
+            if "notify" in props.get("Flags", []):
+                self._listen(path)
+
+        if not any(service == RECEIPT_SERVICE for service, _ in characteristics):
+            for service in CAT_SERVICES:
+                if found := port(service, CAT_WRITER):
+                    self._port, self._picture_port = found, port(service, CAT_PICTURE)
+                    listen(service, CAT_ANSWERS)
+                    self._cat = cat.meet(self, self._picture_port is not None)
+                    if self._cat:
+                        return
+                    self._stop_listening()
+        for service, writer, answers in PORTS:
+            if found := port(service, writer):
+                self._port, self.chunk_size = found, found.limit
+                listen(service, answers)
+                return
+        raise PrinterError(f"{self.info.name} doesn't offer a way to print that Inkless knows.")
 
     def _listen(self, path: str) -> None:
         from gi.repository import Gio, GLib
@@ -229,12 +267,16 @@ class BleTransport(Transport):
         except GLib.Error:
             pass  # then it can't tell us its status, but still prints
 
-    def close(self) -> None:
-        from gi.repository import GLib
-
+    def _stop_listening(self) -> None:
         if self._answers is not None:
             os.close(self._answers)
             self._answers = None
+
+    def close(self) -> None:
+        from gi.repository import GLib
+
+        self._stop_listening()
+        self._cat = None
         if self._hang_up and self._device:  # so that a phone can have it again
             try:
                 self._call(self._device, "org.bluez.Device1", "Disconnect")
@@ -247,13 +289,38 @@ class BleTransport(Transport):
 
     # ------------------------------------------------------------ talking
 
+    def write(self, data: bytes, progress: Progress | None = None,
+              cancel: threading.Event | None = None) -> None:
+        (self._cat or super()).write(data, progress, cancel)
+
+    def query_status(self) -> PrinterStatus | None:
+        return (self._cat or super()).query_status()
+
+    @property
+    def hears_answers(self) -> bool:
+        return self._answers is not None
+
+    @property
+    def write_limit(self) -> int:
+        """How much fits in one write, on every channel."""
+        return min(port.limit for port in (self._port, self._picture_port) if port)
+
+    def send(self, data: bytes, *, picture: bool = False) -> None:
+        """For cat.py: write ``data`` as it is, in pieces if it's too long."""
+        port = self._picture_port if picture else self._port
+        for start in range(0, len(data), port.limit):
+            self._write_to(port, data[start:start + port.limit])
+
     def _write_chunk(self, chunk: bytes) -> None:
+        self._write_to(self._port, chunk)
+
+    def _write_to(self, port: Port, chunk: bytes) -> None:
         from gi.repository import GLib
 
         value = GLib.Variant.new_from_bytes(GLib.VariantType("ay"), GLib.Bytes.new(chunk), True)
-        options = GLib.Variant("a{sv}", {"type": GLib.Variant("s", self._write_type)})
+        options = GLib.Variant("a{sv}", {"type": GLib.Variant("s", port.write_type)})
         try:
-            self._call(self._writer, "org.bluez.GattCharacteristic1", "WriteValue",
+            self._call(port.path, "org.bluez.GattCharacteristic1", "WriteValue",
                        GLib.Variant.new_tuple(value, options), WRITE_SECONDS)
         except GLib.Error as exc:
             raise _error(exc, self.info.name) from None
@@ -262,10 +329,16 @@ class BleTransport(Transport):
         if self._answers is None:
             return b""
         ready, _, _ = select.select([self._answers], [], [], timeout)
-        try:
-            return os.read(self._answers, 512)[:size] if ready else b""
-        except OSError:
+        if not ready:
             return b""
+        try:
+            data = os.read(self._answers, 512)[:size]
+        except OSError:
+            data = b""
+        if not data:
+            raise PrinterError(f"Lost the connection to {self.info.name}. Check that it's still "
+                               "switched on and nearby.")
+        return data
 
     def drain(self) -> None:
         time.sleep(0.5)  # for what the printer hasn't put on paper yet

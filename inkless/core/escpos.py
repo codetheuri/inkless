@@ -100,10 +100,13 @@ class PrinterStatus:
     paper_out: bool = False
     paper_low: bool = False
     error: bool = False
+    overheated: bool = False
+    battery_low: bool = False
 
     @property
     def ready(self) -> bool:
-        return self.online and not (self.cover_open or self.paper_out or self.error)
+        return self.online and not (self.cover_open or self.paper_out or self.overheated
+                                    or self.error)
 
     @property
     def summary(self) -> str:
@@ -111,6 +114,10 @@ class PrinterStatus:
             return "Out of paper"
         if self.cover_open:
             return "Cover open"
+        if self.overheated:
+            return "Too hot, let it cool down"
+        if self.battery_low:
+            return "Battery low"
         if self.error:
             return "Printer error"
         if not self.online:

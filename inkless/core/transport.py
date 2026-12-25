@@ -61,6 +61,7 @@ class PrinterInfo:
     accessible: bool = True
     thermal: bool = True
     usb_id: str = ""  # "0483:5840"; lpN numbers change, this doesn't
+    cat: bool = False  # doesn't speak ESC/POS; see cat.py
 
     @property
     def key(self) -> str:
@@ -89,6 +90,7 @@ class PrinterInfo:
                 detail=str(data.get("detail", "")),
                 thermal=bool(data.get("thermal", True)),
                 usb_id=str(data.get("usb_id", "")),
+                cat=bool(data.get("cat", False)),
             )
         except (KeyError, TypeError):
             return None
@@ -169,9 +171,9 @@ def _looks_like_printer(props: dict) -> bool:
     return has_spp and bool(re.search(r"print|pos|thermal|receipt|mpt|^mp\d", name, re.I))
 
 
-def bluetooth_info(kind: str, address: str, name: str) -> PrinterInfo:
-    label = "Bluetooth LE" if kind == "ble" else "Bluetooth"
-    return PrinterInfo(kind, address, name, f"{label} · {address}")
+def bluetooth_info(kind: str, address: str, name: str, cat: bool = False) -> PrinterInfo:
+    label = "Cat printer" if cat else "Bluetooth LE" if kind == "ble" else "Bluetooth"
+    return PrinterInfo(kind, address, name, f"{label} · {address}", cat=cat)
 
 
 def _bluetooth_printers_from(objects: dict) -> list[PrinterInfo]:
@@ -185,25 +187,29 @@ def _bluetooth_printers_from(objects: dict) -> list[PrinterInfo]:
         # Classic is faster, so it wins for printers that have both.
         services = [u.lower() for u in props.get("UUIDs", [])]
         classic = props.get("Class") or SPP_UUID in services
-        if _looks_like_printer(props) or (classic and ble.RECEIPT_SERVICE in services):
+        cat = ble.looks_like_cat(props)
+        if cat:
+            kind = "ble"
+        elif _looks_like_printer(props) or (classic and ble.RECEIPT_SERVICE in services):
             kind = "bluetooth"
         elif not classic and ble.looks_like_printer(props):
             kind = "ble"
         else:
             continue
         address = props.get("Address", "")
-        found.append(bluetooth_info(kind, address, props.get("Alias") or props.get("Name") or address))
+        name = props.get("Alias") or props.get("Name") or address
+        found.append(bluetooth_info(kind, address, name, cat))
     return found
 
 
 def merge_bluetooth(known: list[PrinterInfo], found: list[PrinterInfo]) -> list[PrinterInfo]:
     """``known`` with ``found`` added or updated. A printer with both kinds of
     Bluetooth is sometimes seen over Low Energy first; that never replaces
-    the classic connection."""
+    the classic connection, except for cat printers."""
     merged = {p.address: p for p in known}
     for info in found:
         old = merged.get(info.address)
-        if old is None or not (old.kind == "bluetooth" and info.kind == "ble"):
+        if old is None or info.cat or not (old.kind == "bluetooth" and info.kind == "ble"):
             merged[info.address] = info
     return list(merged.values())
 

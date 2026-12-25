@@ -81,7 +81,7 @@ def print_darkness_test(
     """The same strip at every darkness, starting with an untouched printer."""
     paper = get_paper(config.get("paper"))
     parts = []
-    for level, image in darkness_strips(paper.id, commands):
+    for level, image in darkness_strips(paper.id, commands, printer.cat):
         tuning = Tuning(level, commands=commands)
         parts.append(tuning.begin() + raster(image) + feed(paper.mm(2)) + tuning.end())
     parts[0] = INITIALIZE + parts[0]

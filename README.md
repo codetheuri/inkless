@@ -29,6 +29,7 @@ and the one-time permission setup.
 - **Print from websites.** Web apps can print receipts without a print dialog, once you allow
   them. See [Printing from websites and scripts](docs/web-api.md).
 - **USB and Bluetooth**, found automatically. Many Bluetooth printers don't even need pairing.
+- **Cat printers** too: the tiny ones that normally only work with a phone app.
 - **Printer status:** ready, out of paper or cover open, when the printer reports it.
 - **Templates:** receipt, Wi-Fi card, to-do note, address label, price tag, photo print.
 - **Watch it print:** a print head line follows the data as it's sent. Cancel any time.
@@ -211,7 +212,23 @@ Low Energy support is new and has only been tested against a simulated printer, 
 especially welcome. If a printer has both kinds of Bluetooth, Inkless uses Classic, which is
 faster. To use Low Energy anyway: `inkless use ble:00:11:22:33:44:55`, with your printer's address.
 
-"Cat printers" and similar toys don't speak ESC/POS, so they aren't supported yet.
+### Cat printers
+
+"Cat printers" are the tiny, cheap Bluetooth printers for notes, photos and stickers, often shaped
+like a cat, that normally only work with a phone app (Fun Print, iPrint, iBleem and others). They
+have their own languages instead of ESC/POS, and Inkless speaks the two common ones:
+
+- **Classic:** GB01, GB02, GB03, GT01, YT01, MX05 to MX10, X5, X6 and many others
+- **New:** MXW01
+
+Search for them like any Bluetooth printer. Everything works the same: the app, Ctrl+P, websites
+and phones. Choose 58 mm paper.
+
+This was built from what other open-source projects found out and has **only been tested against
+simulated printers**. Please report how yours does, with its Bluetooth name. Darker prints heat the
+paper more, and some of these printers may not protect themselves from overheating. Inkless stays
+well below the maximum, but don't leave one alone during a long, dark print. Not supported: gray
+prints on the MXW01, and models that ask the app to identify itself first.
 
 ## Troubleshooting
 
@@ -226,7 +243,8 @@ still fails, pair the printer in your Bluetooth settings; the PIN is usually `00
 **Prints are garbled, have gaps, or stop halfway (Bluetooth).** The printer received data faster
 than it could print. Please open an issue with your printer model. (Data is currently sent at
 about 16 KB/s, see `BluetoothTransport` in `inkless/core/transport.py`, or at most 10 KB/s over
-Low Energy, see `BleTransport` in `inkless/core/ble.py`.)
+Low Energy, see `BleTransport` in `inkless/core/ble.py`. For cat printers it's 3 to 5 KB/s, see
+`bytes_per_second` in `inkless/core/cat.py`.)
 
 **Your Bluetooth printer isn't found.** Switch it off and on, then search again. If it still
 doesn't appear, run `bluetoothctl devices` right after a search, and open an issue with the name
@@ -257,6 +275,8 @@ document (blocks) ──render──▶ black & white image ──ESC/POS──�
 - `inkless/core/transport.py` finds printers (`/sys/class/usbmisc` for USB, BlueZ over D-Bus
   for Bluetooth) and sends the bytes to `/dev/usb/lpN` or an RFCOMM socket. `ble.py` does the
   same for Low Energy, where BlueZ delivers the bytes in small pieces.
+- `inkless/core/cat.py` speaks to cat printers: it gets the image back out of the ESC/POS and
+  sends it in their language, so nothing else needs to know about them.
 - `inkless/driver/` is the CUPS driver: `rastertoinkless` converts pages from other apps with
   the same dithering and encoding code, the `inkless` backend delivers them, and `ppd.py`
   generates the printer descriptions.
@@ -296,7 +316,7 @@ drafts the release.
 - [x] Print from phones and other computers on the same network
 - [x] Print darkness and speed settings
 - [x] Bluetooth Low Energy printers that speak ESC/POS
-- [ ] "Cat printers", which have a language of their own
+- [x] "Cat printers", which have languages of their own
 
 ## License
 
