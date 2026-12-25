@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 from .escpos import PrinterStatus, parse_status, status_query
+from .tuning import slowdown
 
 SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb"
 MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
@@ -340,6 +341,7 @@ class Transport:
     ) -> None:
         total = len(data)
         sent = 0
+        rate = self.bytes_per_second and self.bytes_per_second / slowdown(data)
         started = time.monotonic()
         if progress:
             progress(0, total)
@@ -349,8 +351,8 @@ class Transport:
             chunk = data[sent : sent + self.chunk_size]
             self._write_chunk(chunk)
             sent += len(chunk)
-            if self.bytes_per_second:
-                ahead = sent / self.bytes_per_second - (time.monotonic() - started)
+            if rate:
+                ahead = sent / rate - (time.monotonic() - started)
                 if ahead > 0:
                     time.sleep(ahead)
             if progress:
@@ -502,8 +504,26 @@ def send(
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> None:
+    send_parts(info, [data], progress, cancel)
+
+
+def send_parts(
+    info: PrinterInfo,
+    parts: list[bytes],
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Send several pieces over one connection, each at the pace it needs."""
+    total = sum(map(len, parts))
+    before = 0
+
+    def overall(sent: int, _total: int) -> None:
+        progress(before + sent, total)
+
     with open_transport(info) as transport:
-        transport.write(data, progress, cancel)
+        for part in parts:
+            transport.write(part, overall if progress else None, cancel)
+            before += len(part)
 
 
 def query_status(info: PrinterInfo) -> PrinterStatus | None:

@@ -267,8 +267,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, buffer.getvalue(), "image/png")
             return
 
-        job = Job(encode(image, request.document.paper, request.cut, request.feed_mm),
-                  choose_printer(request.printer), request.copies)
+        printer = choose_printer(request.printer)
+        job = Job(encode(image, printer, request.document.paper, request.cut, request.feed_mm),
+                  printer, request.copies)
         try:
             self.server.jobs.add(job)
         except QueueFull:

@@ -15,6 +15,7 @@ from typing import Any, BinaryIO
 from PIL import Image, UnidentifiedImageError
 
 from .. import __version__
+from ..core import config as cfg
 from ..core.escpos import PrinterStatus
 from ..core.paper import PAPERS, Paper
 from ..core.render import MAX_DATA_PIXELS, _flatten
@@ -303,12 +304,13 @@ class Printer:
         if transport is None:
             self.finish(job, CANCELED, "job-canceled-by-user")
             return
+        data = cfg.tuning_for(cfg.load(), transport.info).wrap(job.data)
         try:
             for _ in range(job.copies):
                 if job.cancel.is_set():
                     self.finish(job, CANCELED, "job-canceled-by-user")
                     return
-                transport.write(job.data)
+                transport.write(data)
         finally:
             transport.close()
         self.finish(job, COMPLETED, "job-completed-successfully")

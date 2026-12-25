@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 from ..core import escpos
 from ..core.dither import dither
 from ..core.paper import PAPERS, get_paper
+from ..core.tuning import COMMANDS, DARKNESS, SPEED, Tuning
 from . import ppd
 from .raster import Page, RasterError, read_pages
 
@@ -62,6 +63,7 @@ class PageOptions:
     trim: int = ppd.TRIM_ALL
     feed_mm: float = ppd.FEED_MM[0]
     cut: int = ppd.CUT_NEVER
+    tuning: Tuning = Tuning()
 
 
 def options_from_ppd(page: Page) -> PageOptions:
@@ -76,6 +78,9 @@ def options_from_ppd(page: Page) -> PageOptions:
         trim=values[ppd.SLOT_TRIM],
         feed_mm=_choice(ppd.FEED_MM, values[ppd.SLOT_FEED]),
         cut=values[ppd.SLOT_CUT],
+        tuning=Tuning(_choice(tuple(DARKNESS), values[ppd.SLOT_DARKNESS]),
+                      _choice(tuple(SPEED), values[ppd.SLOT_SPEED]),
+                      _choice(tuple(COMMANDS), values[ppd.SLOT_COMMANDS])),
     )
 
 
@@ -87,6 +92,8 @@ def convert(pages: Iterator[Page], log=lambda message: None,
     printed = False
     for number, page in enumerate(pages, 1):
         options = options_for(page)
+        if number == 1:  # the same for all pages of a job
+            yield options.tuning.begin()
         feed = escpos.feed(paper.mm(options.feed_mm))
         image = trim(fit_width(page.image, options.dots), options.trim)
         if image is not None:
@@ -101,6 +108,7 @@ def convert(pages: Iterator[Page], log=lambda message: None,
         yield feed
         if options.cut == ppd.CUT_JOB:
             yield escpos.cut()
+    yield options.tuning.end()
 
 
 def run(source: BinaryIO, output: BinaryIO) -> int:

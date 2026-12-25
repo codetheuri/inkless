@@ -29,8 +29,8 @@ from ..core.document import (  # noqa: E402
     TextBlock,
 )
 from ..core.paper import PAPERS, get_paper  # noqa: E402
-from ..core.printers import default_printer, print_image  # noqa: E402
-from ..core.render import Renderer, RenderError  # noqa: E402
+from ..core.printers import default_printer, print_darkness_test, print_image  # noqa: E402
+from ..core.render import Renderer, RenderError, stack  # noqa: E402
 from ..core.transport import (  # noqa: E402
     Cancelled,
     PrinterError,
@@ -187,6 +187,7 @@ class MainWindow(Adw.ApplicationWindow):
         for key, paper in PAPERS.items():
             paper_menu.append(paper.label, f"win.paper::{key}")
         printer.append_submenu("Paper Width", paper_menu)
+        printer.append("Print Settings…", "win.print-settings")
         printer.append("Print Test Page", "win.test-page")
         printer.append("Use in All Apps…", "win.system-add")
         printer.append("Share on Your Network…", "win.share")
@@ -286,6 +287,7 @@ class MainWindow(Adw.ApplicationWindow):
             return action
 
         self.print_action = add("print", lambda *_: self.print_or_cancel(), ["<Control>p"])
+        add("print-settings", lambda *_: self.show_print_settings())
         add("test-page", lambda *_: self.print_test_page())
         add("system-add", lambda *_: self.confirm_system_add())
         add("share", lambda *_: self.show_sharing())
@@ -735,6 +737,11 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ========================================================== printing
 
+    def show_print_settings(self) -> None:
+        from .print_dialog import PrintDialog
+
+        PrintDialog(self.config, self.selected, self.print_darkness_test).present(self)
+
     def show_sharing(self) -> None:
         from .share_dialog import ShareDialog
 
@@ -757,7 +764,14 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self.start_print(None)
 
-    def start_print(self, doc: Document | None) -> None:
+    def print_darkness_test(self, commands: str) -> None:
+        if self.printing:
+            self.toast("Wait until the current print is finished")
+            return
+        self.start_print(None, darkness_commands=commands)
+
+    def start_print(self, doc: Document | None, darkness_commands: str | None = None) -> None:
+        """Print ``doc``, or without one the darkness test or the test page."""
         printer = self.selected
         if printer is None:
             self.toast("Choose a printer first")
@@ -780,6 +794,14 @@ class MainWindow(Adw.ApplicationWindow):
         def work() -> None:
             error = None
             try:
+                if darkness_commands:
+                    strips = [strip for _level, strip in
+                              templates.darkness_strips(paper, darkness_commands)]
+                    GLib.idle_add(self.paper_view.set_image, stack(strips, strips[0].width))
+                    print_darkness_test(printer, config, darkness_commands, progress=progress,
+                                        cancel=self.cancel_print)
+                    GLib.idle_add(self._print_done, printer, None)
+                    return
                 if doc is None:
                     image = templates.test_page(paper, printer)
                 else:

@@ -22,6 +22,7 @@ from .document import (
 from .paper import Paper, get_paper
 from .render import Renderer, render_text, stack
 from .transport import PrinterInfo
+from .tuning import COMMANDS, DARKNESS
 
 
 def welcome(paper: str = "58mm") -> Document:
@@ -211,3 +212,33 @@ def test_page(paper_id: str = "58mm", printer: PrinterInfo | None = None) -> Ima
         DividerBlock(style="cut"),
     )
     return stack(strips, width)
+
+
+def darkness_strips(paper_id: str, commands: str) -> list[tuple[str, Image.Image]]:
+    """What the darkness test prints: for each level, a strip that shows
+    whether text stays sharp, thin lines survive and black is really black."""
+    paper = get_paper(paper_id)
+    width = paper.width_dots
+    strips = []
+    for level, name in DARKNESS.items():
+        title = render_text(name, width, size=30, bold=True)
+        sample = render_text("The quick brown fox jumps over the lazy dog 0123456789",
+                             width, size=18)
+        pattern = Image.new("L", (width, 48), 255)
+        draw = ImageDraw.Draw(pattern)
+        for i, x in enumerate(range(0, width // 3 - 8, 8)):
+            draw.rectangle([x, 0, x + i % 3, 39], fill=0)  # lines 1, 2 and 3 dots wide
+        ramp = Image.linear_gradient("L").rotate(90, expand=True).resize((width // 3, 40))
+        pattern.paste(dither(ramp, "atkinson"), (width // 3, 0))
+        draw.rectangle([width * 2 // 3 + 8, 0, width - 1, 39], fill=0)
+        strips.append((level, stack([title, sample, pattern], width)))
+    intro = stack([
+        render_text("Darkness test", width, size=36, bold=True, align="center"),
+        render_text("Pick the strip with the blackest black where the text is still sharp. "
+                    "If all look the same, try the other printer commands.\n"
+                    f"This test: {COMMANDS[commands]} commands", width, size=18, align="center"),
+        Image.new("L", (width, 16), 255),
+    ], width)
+    level, first = strips[0]
+    strips[0] = level, stack([intro, first], width)
+    return strips

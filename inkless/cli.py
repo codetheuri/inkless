@@ -218,6 +218,41 @@ def cmd_status(args, config) -> int:
     return 0 if status is None or status.ready else 2
 
 
+def cmd_darkness(args, config) -> int:
+    from dataclasses import replace
+
+    from .core import config as cfg
+    from .core.printers import print_darkness_test
+    from .core.transport import PrinterError
+    from .core.tuning import COMMANDS, DARKNESS, SPEED
+
+    printer = _pick_printer(args, config)
+    tuning = cfg.tuning_for(config, printer)
+    changes = {name: value for name, value in (
+        ("darkness", args.level), ("speed", args.speed), ("commands", args.commands)) if value}
+    if args.test:
+        if args.paper:
+            config["paper"] = args.paper
+        if args.level or args.speed:
+            return _fail("the test prints every level. Choose one afterwards")
+        try:
+            print_darkness_test(printer, config, args.commands or tuning.commands,
+                                progress=_progress_printer(True))
+        except PrinterError as exc:
+            return _fail(str(exc))
+        print("Pick the best strip, for example: inkless darkness dark")
+        return 0
+    if changes:
+        tuning = replace(tuning, **changes)
+        cfg.set_tuning(config, printer, tuning)
+        cfg.save(config)
+    print(f"{printer.name}: darkness {DARKNESS[tuning.darkness].lower()}, "
+          f"speed {SPEED[tuning.speed].lower()}, {COMMANDS[tuning.commands]} commands")
+    if changes:
+        print("To use this in other apps too, run: inkless system-add")
+    return 0
+
+
 def cmd_fix_permissions(args, config) -> int:
     from .core import permissions
 
@@ -342,6 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     from .core.barcode import FORMATS
     from .core.dither import MODES
     from .core.paper import PAPERS
+    from .core.tuning import COMMANDS, DARKNESS, SPEED
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-p", "--printer", help="printer to use: usb, /dev/usb/lp0, a Bluetooth address, or a name")
@@ -415,6 +451,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("status", parents=[common], help="ask the printer how it's doing")
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("darkness", help="print darker, lighter or slower")
+    p.add_argument("level", nargs="?", choices=list(DARKNESS), help="without one, show the setting")
+    p.add_argument("--speed", choices=list(SPEED), help="slow can make small text sharper")
+    p.add_argument("--commands", choices=list(COMMANDS),
+                   help="printer commands to use, if the test shows no difference")
+    p.add_argument("--test", action="store_true", help="print a strip at every level")
+    p.add_argument("-p", "--printer", help="printer to set up (default: the default printer)")
+    p.add_argument("--paper", choices=list(PAPERS), help="paper width, for the test")
+    p.set_defaults(func=cmd_darkness)
 
     p = sub.add_parser("system-add", help="let every app print on this printer (Ctrl+P)")
     p.add_argument("-p", "--printer", help="printer to add (default: the default printer)")

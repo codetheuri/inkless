@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import asdict
 from typing import Any
 
 from .paper import DEFAULT_PAPER
 from .transport import PrinterInfo
+from .tuning import Tuning
 
 DEFAULTS: dict[str, Any] = {
     "printer": None,  # PrinterInfo.to_dict() of the chosen printer
@@ -15,6 +17,7 @@ DEFAULTS: dict[str, Any] = {
     "paper": DEFAULT_PAPER,
     "feed_mm": 12.0,  # paper fed after each print, so it clears the tear bar
     "cut": False,  # send a cut command (only for printers with a cutter)
+    "tuning": {},  # darkness and speed, for each printer
     "offer_system_printer": True,  # suggest adding the printer to CUPS
     "zoom": "fit",  # or a number: 1, 1.5, 2, ...
 }
@@ -66,6 +69,22 @@ def remembered_bluetooth(config: dict[str, Any]) -> list[PrinterInfo]:
         if info and info.kind == "bluetooth":
             printers.append(info)
     return printers
+
+
+def _tuning_key(info: PrinterInfo) -> str:
+    # /dev/usb/lpN changes when printers are plugged in; the USB ID doesn't.
+    return f"usb:{info.usb_id}" if info.kind == "usb" and info.usb_id else info.key
+
+
+def tuning_for(config: dict[str, Any], info: PrinterInfo) -> Tuning:
+    stored = config.get("tuning")
+    return Tuning.from_dict(stored.get(_tuning_key(info)) if isinstance(stored, dict) else None)
+
+
+def set_tuning(config: dict[str, Any], info: PrinterInfo, tuning: Tuning) -> None:
+    stored = config.get("tuning")
+    config["tuning"] = {**(stored if isinstance(stored, dict) else {}),
+                        _tuning_key(info): asdict(tuning)}
 
 
 def remember_printer(config: dict[str, Any], info: PrinterInfo) -> None:

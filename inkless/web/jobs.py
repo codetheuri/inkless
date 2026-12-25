@@ -55,11 +55,13 @@ def choose_printer(name: str | None) -> PrinterInfo:
     return printer
 
 
-def encode(image, paper_id: str, cut: bool | None, feed_mm: float | None) -> bytes:
+def encode(image, printer: PrinterInfo, paper_id: str, cut: bool | None,
+           feed_mm: float | None) -> bytes:
     config = cfg.load()
     feed = config["feed_mm"] if feed_mm is None else feed_mm
-    return encode_job(image, feed_dots=get_paper(paper_id).mm(float(feed)),
+    data = encode_job(image, feed_dots=get_paper(paper_id).mm(float(feed)),
                       cut_paper=bool(config["cut"] if cut is None else cut))
+    return cfg.tuning_for(config, printer).wrap(data)
 
 
 def deliver(job: Job) -> None:

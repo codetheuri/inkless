@@ -11,9 +11,10 @@ import subprocess
 import sys
 import time
 
-from ..driver.ppd import ppd_name
+from ..driver.ppd import ppd_name, tuning_options
 from ..driver.uri import SCHEME, uri_for
 from ..ipp import DEFAULT_PORT
+from . import config as cfg
 from . import service
 from .paper import get_paper
 from .transport import PrinterError, PrinterInfo
@@ -148,7 +149,9 @@ def add_printer(info: PrinterInfo, paper_id: str, name: str | None = None,
         _wait_for_service()
         _lpadmin(add_arguments(info, name, uri, "-m", "everywhere"))
     else:
-        _lpadmin(add_arguments(info, name, uri_for(info), "-P", ppd))
+        defaults = [part for option in tuning_options(cfg.tuning_for(cfg.load(), info))
+                    for part in ("-o", option)]
+        _lpadmin(add_arguments(info, name, uri_for(info), "-P", ppd, *defaults))
         _stop_unused_service()
     return name
 

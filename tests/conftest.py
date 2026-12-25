@@ -4,6 +4,12 @@ from inkless.core.transport import PrinterError
 from inkless.ipp import printer as ipp_printer
 
 
+@pytest.fixture(autouse=True)
+def own_settings(monkeypatch, tmp_path_factory):
+    """Tests neither read nor change the settings of whoever runs them."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
+
+
 class FakeDevice:
     def __init__(self):
         self.received, self.error, self.status, self.opened = [], None, None, 0
@@ -11,7 +17,11 @@ class FakeDevice:
     def open_transport(self, info):
         device = self
 
+        opened_info = info
+
         class Transport:
+            info = opened_info
+
             def open(self):
                 device.opened += 1
                 if device.error:

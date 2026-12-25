@@ -8,8 +8,9 @@ import threading
 from PIL import Image
 
 from . import config as cfg
-from .escpos import encode_job
+from .escpos import INITIALIZE, encode_job, feed, raster
 from .paper import get_paper
+from .templates import darkness_strips
 from .transport import (
     PrinterError,
     PrinterInfo,
@@ -17,7 +18,9 @@ from .transport import (
     find_bluetooth_printers,
     find_usb_printers,
     send,
+    send_parts,
 )
+from .tuning import Tuning
 
 
 def list_printers(config: dict, *, ask_bluez: bool = True) -> list[PrinterInfo]:
@@ -65,4 +68,22 @@ def print_image(
         feed_dots=paper.mm(float(config.get("feed_mm", 12.0))),
         cut_paper=bool(config.get("cut", False)),
     )
-    send(printer, data, progress, cancel)
+    send(printer, cfg.tuning_for(config, printer).wrap(data), progress, cancel)
+
+
+def print_darkness_test(
+    printer: PrinterInfo,
+    config: dict,
+    commands: str,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """The same strip at every darkness, starting with an untouched printer."""
+    paper = get_paper(config.get("paper"))
+    parts = []
+    for level, image in darkness_strips(paper.id, commands):
+        tuning = Tuning(level, commands=commands)
+        parts.append(tuning.begin() + raster(image) + feed(paper.mm(2)) + tuning.end())
+    parts[0] = INITIALIZE + parts[0]
+    parts[-1] += feed(paper.mm(float(config.get("feed_mm", 12.0))))
+    send_parts(printer, parts, progress, cancel)

@@ -15,9 +15,11 @@ from dataclasses import dataclass
 
 from .. import __version__
 from ..core.paper import DPI, PAPERS, Paper
+from ..core.tuning import COMMANDS, DARKNESS, SPEED, Tuning
 
 # Slots in cupsInteger0..15. Zero always means "the default".
-SLOT_DITHER, SLOT_TRIM, SLOT_FEED, SLOT_CUT, SLOT_DOTS = range(5)
+(SLOT_DITHER, SLOT_TRIM, SLOT_FEED, SLOT_CUT, SLOT_DOTS, SLOT_DARKNESS, SLOT_SPEED,
+ SLOT_COMMANDS) = range(8)
 
 DITHER_CHOICES = ("atkinson", "floyd", "ordered", "threshold")
 TRIM_ALL, TRIM_END, TRIM_NONE = range(3)
@@ -35,6 +37,18 @@ class Option:
     label: str
     slot: int
     choices: tuple[tuple[str, str], ...]  # in slot-value order; the first is the default
+
+
+def _choices(choices: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    return tuple((key.capitalize(), label) for key, label in choices.items())
+
+
+def tuning_options(tuning: Tuning) -> list[str]:
+    """What to tell lpadmin so that ``tuning`` becomes the queue's default."""
+    if tuning.normal:
+        return []
+    return [f"InkDarkness={tuning.darkness.capitalize()}", f"InkSpeed={tuning.speed.capitalize()}",
+            f"InkCommands={tuning.commands.capitalize()}"]
 
 
 OPTIONS = (
@@ -60,6 +74,9 @@ OPTIONS = (
         ("Job", "After Each Job"),
         ("Page", "After Each Page"),
     )),
+    Option("InkDarkness", "Darkness", SLOT_DARKNESS, _choices(DARKNESS)),
+    Option("InkSpeed", "Speed", SLOT_SPEED, _choices(SPEED)),
+    Option("InkCommands", "Darkness and Speed Commands", SLOT_COMMANDS, _choices(COMMANDS)),
 )
 
 
