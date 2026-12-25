@@ -14,7 +14,6 @@ from PIL import Image, ImageDraw
 from inkless.core import service, system
 from inkless.core.escpos import PrinterStatus
 from inkless.core.transport import PrinterError, PrinterInfo
-from inkless.ipp import printer as ipp_printer
 from inkless.ipp import protocol as ipp
 from inkless.ipp.protocol import attr
 from inkless.ipp.server import IppServer
@@ -44,39 +43,6 @@ def page(height=40, width=464):
     image = Image.new("L", (width, height), 255)
     ImageDraw.Draw(image).rectangle([200, 5, 260, height - 6], fill=0)
     return image
-
-
-class FakeDevice:
-    def __init__(self):
-        self.received, self.error, self.status, self.opened = [], None, None, 0
-
-    def open_transport(self, info):
-        device = self
-
-        class Transport:
-            def open(self):
-                device.opened += 1
-                if device.error:
-                    raise PrinterError(device.error)
-
-            def query_status(self):
-                return device.status
-
-            def write(self, data):
-                device.received.append(data)
-
-            def close(self):
-                pass
-
-        return Transport()
-
-
-@pytest.fixture
-def device(monkeypatch):
-    device = FakeDevice()
-    monkeypatch.setattr(ipp_printer, "open_transport", device.open_transport)
-    monkeypatch.setattr(ipp_printer.Printer.__init__, "__defaults__", (0.02,))
-    return device
 
 
 class Client:

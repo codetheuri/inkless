@@ -189,6 +189,7 @@ class MainWindow(Adw.ApplicationWindow):
         printer.append_submenu("Paper Width", paper_menu)
         printer.append("Print Test Page", "win.test-page")
         printer.append("Use in All Apps…", "win.system-add")
+        printer.append("Share on Your Network…", "win.share")
         printer.append("Web Printing…", "win.web")
         menu.append_section(None, printer)
 
@@ -287,6 +288,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.print_action = add("print", lambda *_: self.print_or_cancel(), ["<Control>p"])
         add("test-page", lambda *_: self.print_test_page())
         add("system-add", lambda *_: self.confirm_system_add())
+        add("share", lambda *_: self.show_sharing())
         add("web", lambda *_: self.show_web_printing())
         add("new", lambda *_: self.replace_document(Document(paper=self.document.paper), "New document"),
             ["<Control>n"])
@@ -732,6 +734,11 @@ class MainWindow(Adw.ApplicationWindow):
         return False
 
     # ========================================================== printing
+
+    def show_sharing(self) -> None:
+        from .share_dialog import ShareDialog
+
+        ShareDialog(self.selected, self.document.paper).present(self)
 
     def show_web_printing(self) -> None:
         from .web_dialog import WebDialog

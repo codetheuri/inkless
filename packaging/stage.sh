@@ -55,9 +55,9 @@ for kind in scalable symbolic; do
   done
 done
 
-# Off until the user turns on web printing or adds a driverless printer.
+# Off until the user turns on web printing or sharing, or adds a driverless printer.
 mkdir -p "$DESTDIR$LIB"
-for unit in inkless-web.service inkless-ipp.service; do
+for unit in inkless-web.service inkless-ipp.service inkless-share.service; do
   sed "s#@BINDIR@#$PREFIX/bin#" "$DATA/$unit" > "$DESTDIR$LIB/$unit"
   put 644 "$DESTDIR$LIB/$unit" "$PREFIX/lib/systemd/user/$unit"
   rm "$DESTDIR$LIB/$unit"

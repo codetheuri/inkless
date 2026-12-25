@@ -260,6 +260,42 @@ def cmd_ipp_serve(args, config) -> int:
     return serve(args.port or DEFAULT_PORT)
 
 
+def cmd_share(args, config) -> int:
+    from .core import service
+    from .core.transport import PrinterError
+    from .ipp import SHARE_PORT, discovery, sharing
+
+    if args.action == "serve":
+        return sharing.serve(args.port or SHARE_PORT)
+    try:
+        if args.action == "off":
+            sharing.turn_off()
+            print("Sharing is off.")
+            return 0
+        if args.action == "on":
+            sharing.turn_on(_pick_printer(args, config), args.paper or config["paper"])
+    except PrinterError as exc:
+        return _fail(str(exc))
+    share = sharing.load()
+    if share is None or not service.active(service.SHARE):
+        print("Sharing is off. Turn it on with: inkless share on")
+        return 0
+    address = sharing.local_address()
+    print(f"Sharing “{share.title}” ({share.paper}) with everyone on this network.")
+    if address:
+        print(f"To add it by hand: {address}:{SHARE_PORT}  (ipp://{address}:{SHARE_PORT}{sharing.PATH})")
+    else:
+        print("This computer isn't on a local network right now.")
+    if discovery.state() != discovery.RUNNING:
+        if discovery.state() == discovery.MISSING:
+            print("Devices can't find it by themselves. Install Avahi: the avahi-daemon package")
+        else:
+            print(f"Devices can't find it by themselves yet. Run: {discovery.TURN_ON_COMMAND}")
+    if command := sharing.firewall_command():
+        print(f"Your firewall may block it. To let it through: {command}")
+    return 0
+
+
 def cmd_web(args, config) -> int:
     from .core import service
     from .core.transport import PrinterError
@@ -400,6 +436,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("site", nargs="?", help="website for allow and remove")
     p.add_argument("--port", type=int, help="port for serve (default 4655)")
     p.set_defaults(func=cmd_web)
+
+    p = sub.add_parser("share", help="let phones and computers on your network print")
+    p.add_argument("action", nargs="?", default="status", choices=["status", "on", "off", "serve"],
+                   help="on/off: the background service; serve: run in this terminal")
+    p.add_argument("-p", "--printer", help="printer to share (default: the default printer)")
+    p.add_argument("--paper", choices=list(PAPERS), help="paper width")
+    p.add_argument("--port", type=int, help="port for serve (default 4657)")
+    p.set_defaults(func=cmd_share)
 
     p = sub.add_parser("ipp-serve", help="run the driverless printer service in this terminal")
     p.add_argument("--port", type=int, help="port (default 4656)")

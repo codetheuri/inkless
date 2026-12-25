@@ -21,7 +21,7 @@ from ..core.render import MAX_DATA_PIXELS, _flatten
 from ..core.transport import PrinterError, PrinterInfo, open_transport
 from ..driver import ppd
 from ..driver.filter import PageOptions, convert
-from ..driver.raster import Page, read_pages
+from ..driver.raster import MAX_PAGE_BYTES, Page, read_pages
 from ..driver.uri import printer_for
 from .protocol import (
     BEGIN_COLLECTION, BOOLEAN, CHARSET, DATETIME, ENUM, INTEGER, KEYWORD, LANGUAGE, MIME, NAME,
@@ -49,8 +49,17 @@ DITHERS = {"auto": "atkinson", "photo": "floyd", "graphic": "ordered", "text": "
 MIN_LENGTH_MM, MAX_LENGTH_MM = 25, 1000
 RETRY_SECONDS = 5
 OPEN_JOB_SECONDS = 60  # a created job whose document never comes
-MAX_WAITING, KEEP_FINISHED, MAX_COPIES = 50, 50, 20
-MAX_JOB_BYTES = 64 * 1024 * 1024  # printer data, about 150 m of paper
+KEEP_FINISHED = 50
+MAX_PICTURE_BYTES = 64 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Limits:
+    waiting: int = 50  # jobs
+    copies: int = 20
+    job_bytes: int = 64 * 1024 * 1024  # printer data, about 150 m of paper
+    page_bytes: int = MAX_PAGE_BYTES  # memory for one page while converting it
+    pages: int = 1000
 
 
 class JobError(Exception):
@@ -62,6 +71,7 @@ class Job:
     id: int
     name: str
     user: str
+    client: str = ""  # network address; others can't see or cancel the job
     copies: int = 1
     options: PageOptions = field(default_factory=PageOptions)
     data: bytes | None = None  # None until the document has arrived
@@ -133,29 +143,43 @@ class _Rewound(io.RawIOBase):
         return self._rest.read(size)
 
 
-def convert_document(stream: BinaryIO, paper: Paper, options: PageOptions) -> tuple[bytes, int]:
-    """Printer bytes, and how many pages they came from."""
+def _read_all(stream: BinaryIO, limit: int) -> bytes:
+    data = bytearray()
+    while chunk := stream.read(65536):
+        data += chunk
+        if len(data) > limit:
+            raise JobError("The picture is too large.")
+    return bytes(data)
+
+
+def convert_document(stream: BinaryIO, paper: Paper, options: PageOptions,
+                     limits: Limits = Limits(), fit=_crop_margins) -> tuple[bytes, int]:
+    """Printer bytes, and how many pages they came from. ``fit`` makes a page
+    ready for the paper's width."""
     start = b""
     while len(start) < 4 and (chunk := stream.read(4 - len(start))):
         start += chunk
     source = _Rewound(start, stream)
     count = 0
     if start[:3] == b"\xff\xd8\xff" or start == b"\x89PNG":
-        pages = iter([_picture_page(io.BytesIO(b"".join(iter(lambda: source.read(65536), b""))),
-                                    paper)])
+        pages = iter([_picture_page(io.BytesIO(_read_all(source, MAX_PICTURE_BYTES)), paper)])
     else:
-        pages = (_crop_margins(page, paper) for page in read_pages(source))
+        pages = (fit(page, paper) for page in read_pages(source, limits.page_bytes))
 
     def counted():
         nonlocal count
         for page in pages:
             count += 1
+            if count > limits.pages:
+                raise JobError("The document has too many pages.")
+            if page.image.height * paper.width_dots // 8 > limits.job_bytes:
+                raise JobError("The document is too long.")  # before the slow part
             yield page
 
     out = bytearray()
     for chunk in convert(counted(), options_for=lambda _page: options):
         out += chunk
-        if len(out) > MAX_JOB_BYTES:
+        if len(out) > limits.job_bytes:
             raise JobError("The document is too long.")
     return bytes(out), count
 
@@ -166,6 +190,9 @@ def convert_document(stream: BinaryIO, paper: Paper, options: PageOptions) -> tu
 class Printer:
     """One receipt printer: its description, its jobs, and a thread that
     prints them in order, waiting while it's off or out of paper."""
+
+    limits = Limits()
+    formats = FORMATS
 
     def __init__(self, paper: Paper, device: str, path: str, retry: float = RETRY_SECONDS) -> None:
         self.paper, self.device, self.path = paper, device, path
@@ -181,12 +208,16 @@ class Printer:
 
     # --------------------------------------------------------------- jobs
 
-    def create(self, name: str, user: str, copies: int, options: PageOptions) -> Job | None:
+    def convert(self, stream: BinaryIO, options: PageOptions) -> tuple[bytes, int]:
+        return convert_document(stream, self.paper, options, self.limits)
+
+    def create(self, name: str, user: str, client: str, copies: int,
+               options: PageOptions) -> Job | None:
         with self._wake:
             self._expire()
-            if sum(not job.over for job in self._jobs.values()) >= MAX_WAITING:
+            if sum(not job.over for job in self._jobs.values()) >= self.limits.waiting:
                 return None
-            job = Job(self._next_id, name, user, copies, options)
+            job = Job(self._next_id, name, user, client, copies, options)
             self._next_id += 1
             self._jobs[job.id] = job
             return job
@@ -307,26 +338,15 @@ class Printer:
     def attributes(self, uri: str) -> list[Attribute]:
         paper, now = self.paper, time.time()
         roll = ppd.ROLL_WIDTH_MM[paper.id]
-        side = round((roll - paper.width_mm) * 100 / 2)  # hundredths of a millimetre
+        side = side_margin(paper, roll)
         lengths = ppd.PAGE_LENGTHS_MM
         dpi = (paper.dpi, paper.dpi)
         web = uri.replace("ipp://", "http://")
         device = self.device.removeprefix("inkless://").replace("bluetooth", "Bluetooth") \
             .replace("usb", "USB").replace("/", " ", 1)
 
-        def media_col(length_mm: int) -> list[Attribute]:
-            return [
-                attr("media-size", BEGIN_COLLECTION, _size(roll, length_mm)),
-                attr("media-bottom-margin", INTEGER, 0), attr("media-left-margin", INTEGER, side),
-                attr("media-right-margin", INTEGER, side), attr("media-top-margin", INTEGER, 0),
-                attr("media-source", KEYWORD, "main-roll"),
-                attr("media-type", KEYWORD, "continuous"),
-            ]
-
-        default = media_col(ppd.DEFAULT_LENGTH_MM)
+        default = media_col(media_size(roll, ppd.DEFAULT_LENGTH_MM), side)
         default_name = media_name(roll, ppd.DEFAULT_LENGTH_MM)
-        any_length = [attr("x-dimension", INTEGER, roll * 100),
-                      attr("y-dimension", RANGE, (MIN_LENGTH_MM * 100, MAX_LENGTH_MM * 100))]
         problem = [attr("printer-state-message", TEXT, self.message)] if self.message else []
         return [
             attr("printer-uri-supported", URI, uri),
@@ -368,7 +388,7 @@ class Printer:
             attr("pdl-override-supported", KEYWORD, "attempted"),
             attr("preferred-attributes-supported", BOOLEAN, False),
             attr("compression-supported", KEYWORD, "none", "gzip"),
-            attr("document-format-supported", MIME, *FORMATS),
+            attr("document-format-supported", MIME, *self.formats),
             attr("document-format-default", MIME, AUTO),
             attr("document-format-preferred", MIME, RASTER),
             attr("identify-actions-supported", KEYWORD, "sound"),
@@ -382,7 +402,7 @@ class Printer:
                  "media-col", "print-content-optimize", "job-name"),
             attr("color-supported", BOOLEAN, False),
             attr("pages-per-minute", INTEGER, 20),
-            attr("copies-supported", RANGE, (1, MAX_COPIES)), attr("copies-default", INTEGER, 1),
+            attr("copies-supported", RANGE, (1, self.limits.copies)), attr("copies-default", INTEGER, 1),
             attr("finishings-supported", ENUM, *FINISHINGS),
             attr("finishings-default", ENUM, FINISH_NONE),
             attr("sides-supported", KEYWORD, "one-sided"),
@@ -412,15 +432,16 @@ class Printer:
                  "media-type"),
             attr("media-col-default", BEGIN_COLLECTION, default),
             attr("media-col-ready", BEGIN_COLLECTION, default),
-            attr("media-size-supported", BEGIN_COLLECTION, *(_size(roll, mm) for mm in lengths),
-                 any_length),
+            attr("media-size-supported", BEGIN_COLLECTION, *(media_size(roll, mm) for mm in lengths),
+                 any_length(roll)),
             attr("media-bottom-margin-supported", INTEGER, 0),
             attr("media-top-margin-supported", INTEGER, 0),
             attr("media-left-margin-supported", INTEGER, side),
             attr("media-right-margin-supported", INTEGER, side),
             attr("media-source-supported", KEYWORD, "main-roll"),
             attr("media-type-supported", KEYWORD, "continuous"),
-            attr("media-col-database", BEGIN_COLLECTION, *(media_col(mm) for mm in lengths)),
+            attr("media-col-database", BEGIN_COLLECTION, *(media_col(media_size(roll, mm), side)
+                                                          for mm in lengths)),
         ]
 
     def job_attributes(self, job: Job, uri: str) -> list[Attribute]:
@@ -458,9 +479,28 @@ def _problem(status: PrinterStatus) -> str:
     return "cover-open-error" if status.cover_open else "other-error"
 
 
-def _size(width_mm: int, length_mm: int) -> list[Attribute]:
+def media_size(width_mm: int, length_mm: int) -> list[Attribute]:
     return [attr("x-dimension", INTEGER, width_mm * 100),
             attr("y-dimension", INTEGER, length_mm * 100)]
+
+
+def any_length(width_mm: int) -> list[Attribute]:
+    return [attr("x-dimension", INTEGER, width_mm * 100),
+            attr("y-dimension", RANGE, (MIN_LENGTH_MM * 100, MAX_LENGTH_MM * 100))]
+
+
+def side_margin(paper: Paper, width_mm: int) -> int:
+    """What the print head can't reach on each side, in hundredths of a millimetre."""
+    return max(0, round((width_mm - paper.width_mm) * 100 / 2))
+
+
+def media_col(size: list[Attribute], side: int) -> list[Attribute]:
+    return [
+        attr("media-size", BEGIN_COLLECTION, size),
+        attr("media-bottom-margin", INTEGER, 0), attr("media-left-margin", INTEGER, side),
+        attr("media-right-margin", INTEGER, side), attr("media-top-margin", INTEGER, 0),
+        attr("media-source", KEYWORD, "main-roll"), attr("media-type", KEYWORD, "continuous"),
+    ]
 
 
 def media_name(width_mm: int, length_mm: int) -> str:

@@ -1,0 +1,16 @@
+[Unit]
+Description=Inkless printer sharing (phones and computers on the local network)
+
+[Service]
+ExecStart=@BINDIR@/inkless share serve
+Restart=on-failure
+RestartSec=5
+# Other devices can reach this service, so it gets little to work with.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_BLUETOOTH
+LockPersonality=yes
+MemoryMax=1G
+TasksMax=100
+
+[Install]
+WantedBy=default.target

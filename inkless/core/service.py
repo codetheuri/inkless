@@ -8,6 +8,7 @@ from .transport import PrinterError
 
 WEB = "inkless-web.service"  # websites and scripts
 IPP = "inkless-ipp.service"  # driverless system printers
+SHARE = "inkless-share.service"  # phones and other computers
 
 
 def _systemctl(*args: str) -> subprocess.CompletedProcess:
@@ -16,7 +17,8 @@ def _systemctl(*args: str) -> subprocess.CompletedProcess:
                               timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         raise PrinterError("This needs systemd. Without it, run "
-                           "“inkless web serve” or “inkless ipp-serve” yourself.") from None
+                           "“inkless web serve”, “inkless share serve” or "
+                           "“inkless ipp-serve” yourself.") from None
 
 
 def installed(unit: str) -> bool:
@@ -39,6 +41,13 @@ def enable(unit: str) -> None:
         raise PrinterError("The background service isn't installed. Install the .deb package "
                            "or run ./install.sh, then try again.")
     result = _systemctl("enable", "--now", unit)
+    if result.returncode != 0:
+        raise PrinterError(f"Couldn't start the service: {result.stderr.strip()}")
+
+
+def restart(unit: str) -> None:
+    """Make a running service notice changed settings."""
+    result = _systemctl("restart", unit)
     if result.returncode != 0:
         raise PrinterError(f"Couldn't start the service: {result.stderr.strip()}")
 

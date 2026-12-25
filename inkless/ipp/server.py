@@ -1,4 +1,4 @@
-"""The IPP server: HTTP on 127.0.0.1 only, for the local printing system."""
+"""The IPP server: HTTP on 127.0.0.1, for the local printing system."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from ..driver.filter import PageOptions
 from ..driver.raster import RasterError
 from . import DEFAULT_PORT
 from .printer import (
-    ABORTED, DITHERS, FINISHINGS, FORMATS, HELD, MAX_COPIES, OPERATIONS, Job, JobError, Printer,
-    convert_document, printer_id,
+    ABORTED, AUTO, DITHERS, FINISHINGS, HELD, OPERATIONS, RASTER, Job, JobError, Printer,
+    printer_id,
 )
 from .protocol import (
     CHARSET, JOB, LANGUAGE, OPERATION, PRINTER, TEXT, UNSUPPORTED, UNSUPPORTED_VALUE, Attribute,
@@ -98,11 +98,23 @@ class _Gunzip(io.RawIOBase):
 
 class IppServer(ThreadingHTTPServer):
     daemon_threads = True
+    address = "127.0.0.1"
+    audience = "for programs on this computer"
+    handler: type[BaseHTTPRequestHandler] | None = None
 
     def __init__(self, port: int = DEFAULT_PORT) -> None:
-        super().__init__(("127.0.0.1", port), Handler)
+        super().__init__((self.address, port), self.handler or Handler)
         self._printers: dict[str, Printer] = {}
         self._lock = threading.Lock()
+
+    def answers_to(self, host: str) -> bool:
+        """Whether ``host`` is a name for this server. A website that points
+        its own name at us must not get through."""
+        return host in ("127.0.0.1", "localhost")
+
+    def host_for(self, host: str) -> str:
+        """The name to use in addresses we hand out."""
+        return "localhost"
 
     def printer(self, path: str) -> Printer | None:
         found = printer_id(path)
@@ -139,25 +151,25 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _allowed(self) -> bool:
-        """Local programs only: websites send an Origin, or another Host."""
-        port = self.server.server_port
-        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-        if self.headers.get("Host", "").lower() in hosts and "Origin" not in self.headers:
+        """No websites: they send an Origin, or another Host."""
+        host, _, port = self.headers.get("Host", "").lower().rpartition(":")
+        if port == str(self.server.server_port) and self.server.answers_to(host) \
+                and "Origin" not in self.headers:
+            self.host = self.server.host_for(host)
             return True
         self.close_connection = True
-        self._send(403, "text/plain", b"This printer is for programs on this computer.\n")
+        self._send(403, "text/plain", f"This printer is {self.server.audience}.\n".encode())
         return False
 
     def do_GET(self) -> None:
         if not self._allowed():
             return
         path, _, last = self.path.rpartition("/")
-        if last == "icon.png" and printer_id(path):
+        if last == "icon.png" and self.server.printer(path):
             icon = resources.files("inkless.data").joinpath("icon-128.png").read_bytes()
             self._send(200, "image/png", icon)
-        elif printer_id(self.path):
-            self._send(200, "text/plain; charset=utf-8",
-                       "This is a receipt printer, shared with this computer by Inkless.\n".encode())
+        elif self.server.printer(self.path):
+            self._send(200, "text/plain", b"This is a receipt printer, connected by Inkless.\n")
         else:
             self._send(404, "text/plain", b"Not found\n")
 
@@ -244,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         if printer is None:
             raise IppError(NOT_FOUND, "There is no such printer.")
         self.printer, self.job_id = printer, job_id
-        self.uri = f"ipp://localhost:{self.server.server_port}{path}"
+        self.uri = f"ipp://{self.host}:{self.server.server_port}{path}"
         return getattr(self, "_" + OPERATIONS[request.code])(body)
 
     def _get(self, name: str, default=None):
@@ -283,8 +295,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _check_job(self) -> tuple[int, PageOptions]:
         copies = self._wanted("copies", 1)
-        if not isinstance(copies, int) or not 1 <= copies <= MAX_COPIES:
-            raise IppError(VALUES_UNSUPPORTED, f"Print 1 to {MAX_COPIES} copies.",
+        most = self.printer.limits.copies
+        if not isinstance(copies, int) or not 1 <= copies <= most:
+            raise IppError(VALUES_UNSUPPORTED, f"Print 1 to {most} copies.",
                            self.wanted_job["copies"])
         finishings = self.wanted_job.get("finishings")
         cuts = [FINISHINGS[f] for f in (finishings.values if finishings else ()) if f in FINISHINGS]
@@ -295,8 +308,9 @@ class Handler(BaseHTTPRequestHandler):
         return copies, options
 
     def _check_document(self) -> None:
-        if self._get("document-format", FORMATS[0]) not in FORMATS:
-            raise IppError(FORMAT_UNSUPPORTED, "Send PWG raster, JPEG or PNG.",
+        if self._get("document-format", RASTER) not in self.printer.formats:
+            known = ", ".join(f for f in self.printer.formats if f != AUTO)
+            raise IppError(FORMAT_UNSUPPORTED, f"Send one of: {known}.",
                            self.operation["document-format"])
         if self._get("compression", "none") not in ("none", "gzip"):
             raise IppError(COMPRESSION_UNSUPPORTED, "Only gzip compression works.",
@@ -310,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
         copies, options = self._check_job()
         job = self.printer.create(str(self._get("job-name") or "Untitled")[:255],
                                   str(self._get("requesting-user-name") or "anonymous")[:255],
-                                  copies, options)
+                                  self.client_address[0], copies, options)
         if job is None:
             raise IppError(BUSY, "Too many prints are waiting.")
         return job
@@ -318,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
     def _receive(self, job: Job, body: BinaryIO) -> None:
         stream = _Gunzip(body) if self._get("compression", "none") == "gzip" else body
         try:
-            data, pages = convert_document(stream, self.printer.paper, job.options)
+            data, pages = self.printer.convert(stream, job.options)
         except Exception as exc:
             self.printer.finish(job, ABORTED, "document-format-error", str(exc))
             raise
@@ -352,9 +366,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- existing jobs
 
+    def _jobs(self) -> list[Job]:
+        """The jobs this client may know about: the ones it sent."""
+        return [j for j in self.printer.jobs() if j.client == self.client_address[0]]
+
     def _job(self) -> Job:
         job = self.printer.job(self.job_id)
-        if job is None:
+        if job is None or job.client != self.client_address[0]:
             raise IppError(NOT_FOUND, "There is no such print job.")
         return job
 
@@ -374,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
     def _cancel_my_jobs(self, _body) -> list[Group]:
         user = self._get("requesting-user-name")
         wanted = self.operation.get("job-ids")
-        for job in self.printer.jobs():
+        for job in self._jobs():
             if not job.over and job.user == user and (not wanted or job.id in wanted.values):
                 self.printer.cancel(job)
         return []
@@ -387,7 +405,7 @@ class Handler(BaseHTTPRequestHandler):
         which = self._get("which-jobs", "not-completed")
         if which not in ("completed", "not-completed", "all"):
             raise IppError(VALUES_UNSUPPORTED, "Unknown kind of jobs.", self.operation["which-jobs"])
-        jobs = [j for j in self.printer.jobs() if which == "all" or j.over == (which == "completed")]
+        jobs = [j for j in self._jobs() if which == "all" or j.over == (which == "completed")]
         if which == "completed":
             jobs.reverse()  # newest first
         if self._get("my-jobs"):
